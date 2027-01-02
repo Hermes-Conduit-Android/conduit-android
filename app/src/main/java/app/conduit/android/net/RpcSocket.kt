@@ -3,6 +3,7 @@ package app.conduit.android.net
 import app.conduit.android.data.traceReason
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -104,6 +105,8 @@ class RpcSocket(
     private val keepaliveIntervalMs: Long = DEFAULT_KEEPALIVE_INTERVAL_MS,
     private val pingTimeoutMs: Long = PING_CALL_TIMEOUT_MS,
     private val log: (String) -> Unit = {},
+    /** Whose clock a call's timeout runs on: real time, never a test's virtual time, unless a test asks for it. */
+    private val timeoutClock: CoroutineDispatcher = Dispatchers.Default,
 ) {
 
     private val client: OkHttpClient = client.newBuilder()
@@ -322,9 +325,7 @@ class RpcSocket(
         val sentAt = System.currentTimeMillis()
         var failure: Throwable? = null
         return try {
-            // run on a non-test dispatcher so the timeout is real time, never
-            // a virtual-time scheduler
-            withContext(Dispatchers.Default) {
+            withContext(timeoutClock) {
                 withTimeout(timeoutMs) { deferred.await() }
             }
         } catch (e: Throwable) {

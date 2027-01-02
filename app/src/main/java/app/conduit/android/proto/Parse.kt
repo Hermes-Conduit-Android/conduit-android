@@ -11,6 +11,7 @@ import app.conduit.android.data.AttachmentText
 import app.conduit.android.data.SessionAuthority
 import app.conduit.android.data.SessionSource
 import app.conduit.android.data.SplitPrompt
+import app.conduit.android.data.scheduledReportHeader
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import app.conduit.android.data.tr
@@ -40,6 +41,7 @@ object Parse {
         return rows.mapNotNull { row ->
             val obj = row as? JsonObject ?: return@mapNotNull null
             val id = nonBlank(stringOf(obj["id"])) ?: return@mapNotNull null
+            val pinned = boolOf(obj["pinned"]) ?: boolOf(obj["is_pinned"]) ?: boolOf(obj["isPinned"])
             SessionSummary(
                 id = id,
                 title = stringOf(obj["title"]) ?: "",
@@ -53,10 +55,8 @@ object Parse {
                     ?: boolOf(obj["is_archived"])
                     ?: boolOf(obj["isArchived"])
                     ?: false,
-                pinned = boolOf(obj["pinned"])
-                    ?: boolOf(obj["is_pinned"])
-                    ?: boolOf(obj["isPinned"])
-                    ?: false,
+                pinned = pinned ?: false,
+                pinReported = pinned != null,
                 model = nonBlank(stringOf(obj["model"])),
                 source = sessionSource(obj),
                 unread = boolOf(obj["unread"])
@@ -95,6 +95,7 @@ object Parse {
             // Hermes Desktop's sidebar asks `min_messages=1`; an older host may
             // ignore it, and an empty shadow row must not leak in either.
             if ((numberOf(obj["message_count"]) ?: 0.0) == 0.0) return@mapNotNull null
+            val pinned = boolOf(obj["pinned"])
             SessionSummary(
                 id = id,
                 title = stringOf(obj["title"]) ?: "",
@@ -104,7 +105,8 @@ object Parse {
                     ?: numberOf(obj["started_at"]),
                 profile = owner,
                 archived = boolOf(obj["archived"]) ?: false,
-                pinned = boolOf(obj["pinned"]) ?: false,
+                pinned = pinned ?: false,
+                pinReported = pinned != null,
                 model = nonBlank(stringOf(obj["model"])),
                 source = sessionSource(obj),
                 unread = boolOf(obj["unread"]),
@@ -642,22 +644,7 @@ object Parse {
             val admission = (metadata["completion_admission"] as? JsonPrimitive)?.contentOrNull
             if (!admission.isNullOrEmpty()) return true
         }
-        return isCronReport(text.trim())
-    }
-
-    private val CRON_TURN_WRAPPER = Regex("""^\[Cronjob "(.*?)" output(?: [—-].*)?\]""")
-
-    /** Whether [text] opens as the plugin's cron report header or wrapper (iOS `CronBotChatReport.parse`). */
-    private fun isCronReport(text: String): Boolean {
-        val normalized = text.replace("\r\n", "\n")
-        val firstLine = normalized.substringBefore("\n")
-        if (firstLine.startsWith("[Cronjob \"")) {
-            val job = CRON_TURN_WRAPPER.find(firstLine)?.groupValues?.get(1)?.trim().orEmpty()
-            return job.isNotEmpty()
-        }
-        val prefix = "[Cron job \""
-        val suffix = "\" report: shown in the chat, no reply asked for]"
-        return firstLine.endsWith(suffix) && firstLine.length > prefix.length + suffix.length
+        return scheduledReportHeader(text.trim().substringBefore('\n').removeSuffix("\r")) != null
     }
 
     /** Hermes' one-line title on a row's `display_metadata.display_text` (iOS `timelineDisplayText`). */
@@ -938,6 +925,9 @@ object Parse {
                     promptCache = tick.promptCache,
                 )
             }
+
+            "session.control.update" -> SessionControlSnapshot.from(payload)
+                ?.let { StreamEvent.SessionControl(sessionId, it) }
 
             "message.interrupted", "session.interrupted", "interrupted" ->
                 StreamEvent.Interrupted(sessionId = sessionId)
@@ -1265,6 +1255,9 @@ object Parse {
             else -> output?.let(SlashExecResult::Print)
         } ?: SlashExecResult.Empty
     }
+
+    /** Commands that change the chat's goal, loop or heartbeat, old names included (iOS `sessionControlCommands`). */
+    val sessionControlCommands: Set<String> = setOf("goal", "subgoal", "loop", "proactive", "heartbeat", "hb")
 
     /** What a `slash.exec` result prints: an exec/plugin output, a prefill notice, an alias's output. */
     fun slashOutput(result: JsonElement): String? = slashExecResult(result).printedText

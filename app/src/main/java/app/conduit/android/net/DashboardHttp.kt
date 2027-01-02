@@ -26,6 +26,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.asRequestBody
@@ -152,7 +153,7 @@ class DashboardHttp(
     /** Persist each rotated dashboard session cookie (see [DashboardAuth.onCookiesRotated]). */
     private val onCookiesRotated: (suspend (AuthMode.CookieSession) -> Unit)? = null,
 ) {
-    private val base: String = DashboardUrl.normalize(baseUrl)
+    internal val base: String = DashboardUrl.normalize(baseUrl)
 
     private val client: OkHttpClient = client.newBuilder()
         .followRedirects(false)
@@ -224,6 +225,15 @@ class DashboardHttp(
         )
     }
 
+    /**
+     * Posts [body] once. It may take as long as it needs, but not stand still. Over HTTP/1.1:
+     * on HTTP/2 the app's pings would wait behind a slow upload, and a late answer ends the connection.
+     */
+    suspend fun upload(path: String, query: List<Pair<String, String>>, body: RequestBody): JsonObject = send(
+        "POST", path, query, body, MAX_RESPONSE_BYTES,
+        retryOn401 = true, retryOn429 = false, readTimeoutMs = UPLOAD_STALL_TIMEOUT_MS, sendOnce = true, http1 = true,
+    )
+
     private suspend fun send(
         method: String,
         path: String,
@@ -235,6 +245,7 @@ class DashboardHttp(
         callTimeoutMs: Long? = null,
         readTimeoutMs: Long? = null,
         sendOnce: Boolean = false,
+        http1: Boolean = false,
     ): JsonObject = withContext(Dispatchers.IO) {
         var url = DashboardUrl.endpoint(base, path)
         if (query.isNotEmpty()) {
@@ -273,7 +284,8 @@ class DashboardHttp(
         val requestClient = callTimeoutMs?.let {
             client.newBuilder().callTimeout(it, TimeUnit.MILLISECONDS).readTimeout(it, TimeUnit.MILLISECONDS).build()
         } ?: readTimeoutMs?.let {
-            client.newBuilder().readTimeout(it, TimeUnit.MILLISECONDS).writeTimeout(it, TimeUnit.MILLISECONDS).build()
+            client.newBuilder().readTimeout(it, TimeUnit.MILLISECONDS).writeTimeout(it, TimeUnit.MILLISECONDS)
+                .apply { if (http1) protocols(listOf(Protocol.HTTP_1_1)) }.build()
         } ?: client
         val call = requestClient.newCall(builder.build())
         val (response, text) = withCancellableCall(call) {
@@ -335,6 +347,7 @@ class DashboardHttp(
                 callTimeoutMs = callTimeoutMs,
                 readTimeoutMs = readTimeoutMs,
                 sendOnce = sendOnce,
+                http1 = http1,
             )
         }
         if (retryAuth) {
@@ -352,6 +365,7 @@ class DashboardHttp(
                 callTimeoutMs = callTimeoutMs,
                 readTimeoutMs = readTimeoutMs,
                 sendOnce = sendOnce,
+                http1 = http1,
             )
         }
         retryRateLimitDelayMs?.let { waitMs ->
@@ -367,6 +381,7 @@ class DashboardHttp(
                 callTimeoutMs = callTimeoutMs,
                 readTimeoutMs = readTimeoutMs,
                 sendOnce = sendOnce,
+                http1 = http1,
             )
         }
         JsonObject(emptyMap())
@@ -511,7 +526,7 @@ class DashboardHttp(
     /**
      * A picture's bytes from an absolute dashboard URL, bounded like iOS'
      * `BoundedRemoteImage` so a reply can't hand the viewer a 300 MB file.
-     * [maxBytes] defaults to `DataURLLimits.maxDecodedBytes` (16 MB).
+     * [maxBytes] is the caller's: `DataURLLimits.MAX_DECODED_BYTES` for a picture.
      */
     suspend fun bytes(url: String, maxBytes: Long): ByteArray? = withContext(Dispatchers.IO) {
         val builder = try {

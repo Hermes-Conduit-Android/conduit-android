@@ -205,12 +205,13 @@ fun BotScreenScreen(
     val context = LocalContext.current
     val activity = remember(context) { context.findActivity() }
     val app = context.applicationContext as? ConduitApp
+    val far = LocalFarDashboard.current
     val scope = rememberCoroutineScope()
     val api = remember(connection) { connection.botScreenApi() }
     val opener = remember(connection) { connection.botScreenOpener() }
     val releaseScope = remember(app, scope) { app?.appScope ?: scope }
     val dashboardId = remember(app, connection) {
-        runCatching { app?.dashboardRegistry?.activeId()?.takeIf { it.isNotBlank() } }.getOrNull()
+        far?.id ?: runCatching { app?.dashboardRegistry?.activeId()?.takeIf { it.isNotBlank() } }.getOrNull()
     }
 
     val vm: BotScreenViewModel? = if (LocalViewModelStoreOwner.current != null) viewModel(key = "bot-screen-${bot.name}") else null

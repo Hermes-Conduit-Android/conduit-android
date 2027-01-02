@@ -191,16 +191,16 @@ class GeminiLiveTokenClient(
     }
 
     /** The profile's SOUL.md persona for a new call; null when it has none or the plugin predates the route. */
-    suspend fun personality(): String? = try {
-        personality(call("GET", PERSONALITY_PATH, null, DEFAULT_TIMEOUT_MS))
+    suspend fun personality(profile: String = this.profile()): String? = try {
+        personality(call("GET", PERSONALITY_PATH, null, DEFAULT_TIMEOUT_MS, profile))
     } catch (e: kotlinx.coroutines.CancellationException) {
         throw e
     } catch (_: Exception) {
         null
     }
 
-    private suspend fun call(method: String, path: String, body: JsonObject?, timeoutMs: Long): JsonObject =
-        withTimeout(timeoutMs) { request.request(method, path, profile(), emptyList(), body) }
+    private suspend fun call(method: String, path: String, body: JsonObject?, timeoutMs: Long, profile: String = this.profile()): JsonObject =
+        withTimeout(timeoutMs) { request.request(method, path, profile, emptyList(), body) }
 
     companion object {
         const val STATUS_PATH = "/api/plugins/conduit_push/gemini-live/status"

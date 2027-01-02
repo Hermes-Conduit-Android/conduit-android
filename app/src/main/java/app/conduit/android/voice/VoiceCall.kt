@@ -10,6 +10,9 @@ interface VoiceCall {
     val state: VoiceState
     val isMicrophonePaused: Boolean
     val isOutputMuted: Boolean
+    /** Null when the call has no speaker/earpiece switch. */
+    val speakerOn: Boolean? get() = null
+    fun toggleSpeaker() {}
     val isActive: Boolean
     /** 0…1, the microphone's level while it is live. */
     val level: Float
@@ -26,11 +29,17 @@ interface VoiceCall {
      */
     val visualText: String get() = ""
 
+    /** A line under the status of a live call: who pays for it, or why it is ending. Empty when there is nothing to say. */
+    val note: String get() = ""
+
     /** A live call is still opening (or reopening) its connection. */
     val isConnecting: Boolean get() = false
 
     /** True once the microphone / speech recognizer is open and ready to capture speech. */
     val isListeningReady: Boolean get() = true
+
+    /** Whether the microphone hears a voice right now; null when this mode can't tell. */
+    val hearsVoice: Boolean? get() = null
 
     /** Push to talk applies to this call (Settings > Voice > Push to talk): the screen shows a hold button. */
     val isPushToTalk: Boolean get() = false
@@ -43,6 +52,9 @@ interface VoiceCall {
     fun muteOutput(muted: Boolean)
     fun close()
     fun release()
+
+    /** Tells a live model quietly that a picture came to the call's chat, or was removed. */
+    fun notePendingPicture(notice: String) {}
 
     /** The hold button went down. */
     fun beginPushToTalk() {}

@@ -84,8 +84,14 @@ relative to `app/src/main/java/app/conduit/android/`.
   on Android `ConduitColors.TextTertiary` rises to `TextSecondary`
   under system increased contrast the same way. Never set body text
   in tertiary.
-- Android dynamic (wallpaper) color is **off**, always. Colors come from
-  `ConduitColors`, which reads `AppearanceSettings`.
+- Android dynamic (wallpaper) color is **off** in the app, always. Colors
+  come from `ConduitColors`, which reads `AppearanceSettings`. The one
+  exception sits outside the app: agent-built home-screen widgets on
+  Android 12+ (`values-v31/widget_agent_colors.xml`). A widget may set
+  its own background, text, button and accent colors. Keep text at
+  4.5:1 contrast, including over pictures. Shade each area according to
+  the contrast needed there and in nearby areas. With a picture and no custom colors, use
+  light text on a dark surface in both modes.
 
 ### Accent
 
@@ -325,7 +331,7 @@ The V2 shell is shared in structure on both platforms:
   that preference is on, pulsing green call button while a call is
   live. Icon-only, with a spoken label.
 - At most five tabs show. Chats (Sessions) and Settings always show.
-  Default order: Bots, Chats, Tasks, Settings. Optional tabs wait
+  Default order: Bots, Chats, Tasks, Places, Settings. Optional tabs wait
   before Settings. An opened hidden tab stands in the bar until left.
 - Tab switches cross-fade instantly (no slide across the whole
   screen); only the highlight, the bar's own entrance, and small
@@ -348,13 +354,14 @@ Tab icons and titles (the one deliberate naming split):
 | Bots | Bots / `person.2` | Bots / `SmartToy` |
 | Chats | Sessions / `bubble.left.and.bubble.right` | Chats / `Forum` |
 | Tasks | Tasks / `checklist` | Tasks / `TaskAlt` |
+| Places | Places | Places / `GridView` |
 | Pulse | Pulse / `waveform.path.ecg` | Pulse / `Bolt` |
 | Artifacts | Artifacts / `square.grid.2x2` | Artifacts / `FolderOpen` |
 | Inbox | Inbox / `tray.full` | Inbox / `Inbox` |
+| Live Pages | Live Pages / `macwindow` | Live Pages / `Web` |
 | Settings | Settings / `slider.horizontal.3` | Settings / `Settings` |
 
-iOS also has a Live Pages (`macwindow`) tab; Android does not. Do not add a
-tab to one platform alone without recording the gap here.
+Places can be hidden on Android to preserve existing five-tab layouts.
 
 ## Components
 
@@ -458,7 +465,8 @@ are listed; iOS equivalents sit in the same roles.
   checkmark "Copied"; Android holds it for 1.5 s), syntax-highlighted
   monospace body on a recessed fill (near-black in dark, `#F3F5FB` in
   light, translucent black on accent), and a "Show more" footer for
-  previewed blocks. Oversized content slices behind "Show more"
+  previewed blocks. Quotes on Android have the same Copy as an icon in
+  the top corner. Oversized content slices behind "Show more"
   rather than stretching the column; Android also pages tables and
   caps cell length.
   Formulas and diagrams render in web content tinted to the text
@@ -574,7 +582,7 @@ in the same change.
 
 | Area | iOS | Android |
 | --- | --- | --- |
-| Tabs | 8 tabs (+ Live Pages); "Sessions" | 7 tabs (`V2Tab.INBOX` registered as optional); "Chats", `Forum` icon |
+| Tabs | Places always shown, "Sessions" | Places hideable, "Chats", `Forum` icon |
 | Chat typefaces | SF standard/rounded/serif/mono | System/Serif/Mono + sans-medium "Rounded" |
 | Window background | Picture/solid/gradient picks | Glow only |
 | Glass | System Liquid Glass, material fallback | Translucent fill + specular rim (no blur) |
@@ -582,6 +590,7 @@ in the same change.
 | Inline video | Media card opens an AVPlayer sheet; reply video is a file card fetched on open | Media3 player inline where the tile sits, in both contexts (host paths via the bounded gateway byte read) |
 | Destructive color | System red | `ConduitColors.Destructive` token |
 | Spacing tokens | Literals per file | `ConduitSpacing` / `ConduitRadius` objects |
+| Agent-built widgets | None | Home-screen widget in the wallpaper's colors on Android 12+, dark with the amber accent before |
 
 Platform adaptations that are **not** divergences: SF Symbols vs
 Material Rounded glyphs, Dynamic Type vs `sp`, Metal vs AGSL/Canvas

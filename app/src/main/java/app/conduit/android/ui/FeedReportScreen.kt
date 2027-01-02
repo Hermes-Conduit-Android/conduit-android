@@ -239,7 +239,7 @@ private fun FeedReportCard(
                 Text(formatFeedDateTime(report.at), style = MaterialTheme.typography.labelMedium, color = ConduitColors.TextSecondary)
                 if (player != null) {
                     val id = "feed-report:${report.id}"
-                    ReadAloudButton(player.faceOf(id)) { onReadAloud(id, "${report.title}\n\n${report.body}") }
+                    ReadAloudButton(player.faceOf(id)) { onReadAloud(id, report.readAloudText) }
                 }
             }
             SelectionContainer {
@@ -250,7 +250,8 @@ private fun FeedReportCard(
                     modifier = Modifier.semantics { heading() },
                 )
             }
-            if (report.body.isNotBlank()) ReportMarkdown(report.body)
+            report.filedBy?.let { Text(it, style = MaterialTheme.typography.labelLarge, color = ConduitColors.TextSecondary) }
+            report.shownBody.takeIf { it.isNotBlank() }?.let { ReportMarkdown(it) }
             report.links.forEach { link ->
                 // Level with the words above; the button's own padding would set it in.
                 TextButton(modifier = Modifier.widthIn(min = 1.dp), contentPadding = PaddingValues(vertical = 8.dp), onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link.url))) } }) {
@@ -277,7 +278,7 @@ private fun FeedReportCard(
 }
 
 private fun copyText(report: FeedReport): String =
-    (listOf(report.title, report.body.trim()) + report.links.map { it.url }).filter { it.isNotEmpty() }.joinToString("\n\n")
+    (listOfNotNull(report.title, report.filedBy, report.shownBody.trim()) + report.links.map { it.url }).filter { it.isNotEmpty() }.joinToString("\n\n")
 
 private fun formatFeedDateTime(atSeconds: Double): String =
     DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT).withLocale(formattingLocale())

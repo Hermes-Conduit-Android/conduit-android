@@ -104,8 +104,11 @@ data class ModelQuickPicks(
             .take(RECENT_SHOWN)
 
     companion object {
-        const val RECENT_LIMIT = 8
-        const val RECENT_SHOWN = 3
+        /** Kept, so that enough are left once pinned and unlisted ones are taken out (iOS: 8). */
+        const val RECENT_LIMIT = 20
+
+        /** Listed above the providers (iOS: 3). */
+        const val RECENT_SHOWN = 5
     }
 }
 

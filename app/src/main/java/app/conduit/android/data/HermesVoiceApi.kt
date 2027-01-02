@@ -1,5 +1,6 @@
 package app.conduit.android.data
 
+import app.conduit.android.net.DashboardHttpException
 import app.conduit.android.push.DashboardRequest
 import app.conduit.android.voice.FallbackSpeechStream
 import app.conduit.android.voice.HermesLiveTranscription
@@ -11,7 +12,9 @@ import app.conduit.android.voice.SpeechSocket
 import app.conduit.android.voice.VoiceSpeechOutput
 import app.conduit.android.voice.VoiceSpeechStream
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -75,6 +78,18 @@ interface VoiceBackend {
     /** Invalidates pending speech and latches when the signed-in dashboard or profile changes. */
     fun onDestinationChanged() { resetSpeechFallback() }
 }
+
+/** Hermes' speech to text and text to speech on [connection]'s dashboard. */
+fun hermesVoice(connection: Connection): VoiceBackend = HermesVoiceApi(
+    request = DashboardRequest { method, path, profile, query, body ->
+        connection.dashboardPluginRequest(method, path, profile, query, body)
+    },
+    profile = { connection.savedCredentials()?.profile ?: "default" },
+    openSocket = { path, profile, extraQuery, pingIntervalMs, requireSecure, listener ->
+        connection.openAudioSocket(path, profile, extraQuery, pingIntervalMs, requireSecure, listener)
+    },
+    dashboardScope = { connection.savedCredentials()?.baseUrl?.trim()?.trimEnd('/')?.lowercase().orEmpty() },
+)
 
 /** Buffers socket frames until the stream that consumes them is built, in arrival order. */
 private class FrameGate<T> {
@@ -268,9 +283,10 @@ class HermesVoiceApi(
             put("data_url", dataUrl)
             put("mime_type", "audio/wav")
         }
-        val response = withTimeout(HermesSpeech.transcriptionTimeoutMs(dataUrl.length)) {
+        // Not withTimeout: its exception counts as a cancellation, and the caller would wait on.
+        val response = withTimeoutOrNull(HermesSpeech.transcriptionTimeoutMs(dataUrl.length)) {
             request.request("POST", HermesSpeech.TRANSCRIBE_PATH, profile(), emptyList(), body)
-        }
+        } ?: throw IOException(tr("Hermes didn't send back what you said. Try again."))
         response.errorText()?.let { throw IOException(HermesSpeech.failureMessage(it)) }
         val raw = response.string("transcript") ?: response.string("text")
             ?: throw IOException(tr("Hermes didn't send back what you said. Try again."))
@@ -291,6 +307,22 @@ class HermesVoiceApi(
             throw CancellationException("Speech destination changed.")
         }
         return speakTo(text, originProfile)
+    }
+
+    /** Asks an unreachable Hermes again for a while. A request that got through may take as long as it needs. */
+    private suspend fun onceReachable(speak: suspend () -> ByteArray): ByteArray = coroutineScope {
+        val patience = launch { delay(UNREACHABLE_PATIENCE_MS) }
+        var audio: ByteArray? = null
+        while (audio == null) {
+            try {
+                audio = speak()
+            } catch (e: DashboardHttpException) {
+                if (e.status != 0 || patience.isCompleted) throw e
+                delay(UNREACHABLE_RETRY_MS)
+            }
+        }
+        patience.cancel()
+        audio
     }
 
     private suspend fun speakTo(text: String, targetProfile: String): ByteArray {
@@ -331,7 +363,7 @@ class HermesVoiceApi(
         onDiscardPendingAudio: () -> Boolean = { false },
     ): VoiceSpeechStream {
         val boundSpeak: suspend (String) -> ByteArray = {
-            speakFor(it, originProfile, originDashboard, originDestination)
+            onceReachable { speakFor(it, originProfile, originDashboard, originDestination) }
         }
         val open = openSocket ?: return OneShotSpeechStream(boundSpeak, onEncodedAudio)
         val gate = FrameGate<HermesSpeechStream>()
@@ -406,5 +438,7 @@ class HermesVoiceApi(
 
     companion object {
         const val AUDIO_SOCKET_PING_MS = 10_000L
+        private const val UNREACHABLE_PATIENCE_MS = 15_000L
+        private const val UNREACHABLE_RETRY_MS = 1_000L
     }
 }

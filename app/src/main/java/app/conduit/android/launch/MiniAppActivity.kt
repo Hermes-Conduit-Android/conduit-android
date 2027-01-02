@@ -1,40 +1,51 @@
 package app.conduit.android.launch
 
+import android.Manifest
 import android.annotation.SuppressLint
-import android.app.Activity
 import android.app.ActivityManager
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Paint
 import android.net.Uri
 import android.os.Bundle
 import android.os.Message
+import android.os.SystemClock
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
+import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.pm.ShortcutInfoCompat
-import androidx.core.content.pm.ShortcutManagerCompat
-import androidx.core.graphics.createBitmap
-import androidx.core.graphics.drawable.IconCompat
 import androidx.core.net.toUri
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import app.conduit.android.ConduitApp
 import app.conduit.android.MainActivity
-import app.conduit.android.data.MiniAppLogic
+import app.conduit.android.data.AttachmentStaging
 import app.conduit.android.data.MiniAppParse
+import app.conduit.android.data.MiniAppPhotos
 import app.conduit.android.data.MiniAppRecord
 import app.conduit.android.data.MiniAppStore
 import app.conduit.android.data.tr
 import app.conduit.android.ui.theme.ConduitColors
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -57,21 +68,51 @@ import org.json.JSONObject
  * and other pages can't call it. Each call is bound to the instance the page
  * loaded: once the app is removed or replaced, the running page loses its
  * access, and the runner closes.
+ *
+ * `hermes.device` and `navigator.geolocation` use the same listener, and
+ * `getUserMedia` asks through [WebChromeClient] ([MiniAppDevice]).
+ *
+ * The page's own file inputs open the photo picker or the camera
+ * ([choosePhotos]); an iframe's don't.
+ *
+ * `element.requestFullscreen()` fills the screen with a video or other view after a tap; Back leaves it.
  */
-class MiniAppActivity : Activity() {
+class MiniAppActivity : ComponentActivity() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var webView: WebView? = null
+    private var device: MiniAppDevice? = null
 
     /** The app as this page loaded it; calls only go through while the store still holds this instance. */
     private var loaded: MiniAppRecord? = null
+
+    /** The page's open file input. It stays dead until this gets an answer, a cancelled one included. */
+    private var fileInput: ValueCallback<Array<Uri>>? = null
+    private var cameraShot: File? = null
+
+    /** When the user last touched the page; full screen needs a recent tap. */
+    private var lastTap = -TAP_MS
+
+    /** The app's page container; a video or other element in full screen takes it over until it ends. */
+    private var root: FrameLayout? = null
+    private var fullscreenView: View? = null
+    private var fullscreenBack: WebChromeClient.CustomViewCallback? = null
+
+    /** Back leaves full screen while it is shown; otherwise the system's Back closes the app as usual. */
+    private val backFromFullscreen = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() = hideFullscreen()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val uri = intent?.data
         val wanted = parseInstance(uri)
-        val record = MiniAppStore.get(this, parseLink(uri).orEmpty())?.takeIf { wanted == null || it.instance == wanted }
+        val slot = parseLink(uri)?.let { MiniAppStore.slot(this, it) }
+        val record = (slot as? MiniAppStore.Slot.Saved)?.record?.takeIf { wanted == null || it.instance == wanted }
         if (record == null) {
-            Toast.makeText(this, tr("This app was removed"), Toast.LENGTH_LONG).show()
+            val reason =
+                if (slot == MiniAppStore.Slot.Unreadable) tr("Conduit can't read this app right now. Try again.")
+                else tr("This app was removed")
+            Toast.makeText(this, reason, Toast.LENGTH_LONG).show()
             finishAndRemoveTask()
             return
         }
@@ -86,17 +127,29 @@ class MiniAppActivity : Activity() {
         loaded = record
         @Suppress("DEPRECATION")
         setTaskDescription(ActivityManager.TaskDescription(record.spec.title, icon(record), iconColor(record)))
+        device = MiniAppDevice(this, record, { webView?.let { loadApp(it, record) } }, page = { webView })
         val view = buildWebView(record)
         webView = view
-        setContentView(FrameLayout(this).apply {
+        val container = FrameLayout(this).apply {
             fitsSystemWindows = true
             setBackgroundColor(Color.BLACK)
             addView(view)
-        })
+        }
+        root = container
+        setContentView(container)
+        onBackPressedDispatcher.addCallback(this, backFromFullscreen)
         // Removed or replaced while running (from the card or Settings): close or reload.
         scope.launch {
-            MiniAppStore.revision.drop(1).collect { checkStillCurrent() }
+            MiniAppStore.revision.drop(1).collect {
+                checkStillCurrent()
+                device?.stopRevoked()
+            }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        device?.comeBack()
     }
 
     override fun onResume() {
@@ -104,25 +157,153 @@ class MiniAppActivity : Activity() {
         checkStillCurrent()
     }
 
+    override fun onStop() {
+        device?.leave()
+        super.onStop()
+    }
+
     /**
      * The icon or card opened this app again while its task was alive
      * (`documentLaunchMode="intoExisting"`): reload, since the page may have
-     * been updated or removed meanwhile.
+     * been updated or removed meanwhile. While its file can't be read, the
+     * page stays as it is unless App Lock is on: a reload would only close it.
      */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        recreate()
+        val keep = loaded?.let {
+            MiniAppStore.slot(this, it.id) == MiniAppStore.Slot.Unreadable && !MiniAppAsk.locked(application as ConduitApp, it)
+        }
+        if (keep != true) recreate()
     }
 
     override fun onDestroy() {
         scope.cancel()
+        device?.close()
+        device = null // A message already on its way finds nothing.
+        hideFullscreen()
+        answerFileInput(emptyList())
         webView?.apply {
             stopLoading()
             destroy()
         }
         webView = null
         super.onDestroy()
+    }
+
+    /** Touches reach the page through this activity, so full screen follows the user's tap. */
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.actionMasked == MotionEvent.ACTION_UP) lastTap = SystemClock.elapsedRealtime()
+        return super.dispatchTouchEvent(ev)
+    }
+
+    private fun tapped() = SystemClock.elapsedRealtime() - lastTap <= TAP_MS
+
+    /** The page's element asked to fill the screen with a video or other view, after a tap. */
+    private fun showFullscreen(view: View, callback: WebChromeClient.CustomViewCallback) {
+        val container = root
+        if (container == null || fullscreenView != null || !tapped()) return callback.onCustomViewHidden()
+        fullscreenView = view
+        fullscreenBack = callback
+        backFromFullscreen.isEnabled = true
+        webView?.visibility = View.INVISIBLE
+        container.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        WindowInsetsControllerCompat(window, view).apply {
+            hide(WindowInsetsCompat.Type.systemBars())
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
+    }
+
+    /** The page left full screen, or the app closed while it was in it. */
+    private fun hideFullscreen() {
+        val view = fullscreenView ?: return
+        val back = fullscreenBack
+        fullscreenView = null
+        fullscreenBack = null
+        backFromFullscreen.isEnabled = false
+        root?.removeView(view)
+        webView?.visibility = View.VISIBLE
+        WindowInsetsControllerCompat(window, root ?: window.decorView).show(WindowInsetsCompat.Type.systemBars())
+        back?.onCustomViewHidden()
+    }
+
+    /**
+     * The page's `<input type="file">`: photos only, from Android's photo
+     * picker, or from the camera app when the input has `capture`.
+     */
+    private fun choosePhotos(input: ValueCallback<Array<Uri>>, params: WebChromeClient.FileChooserParams) {
+        if (fileInput != null) return input.onReceiveValue(null)
+        fileInput = input
+        when {
+            !params.isCaptureEnabled -> {
+                val photos = PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                startForPhotos(REQUEST_PICK, tr("Couldn't open your photos.")) {
+                    if (params.mode == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE) {
+                        PICK_SEVERAL.createIntent(this, photos)
+                    } else {
+                        PICK_ONE.createIntent(this, photos)
+                    }
+                }
+            }
+            // Android refuses the camera app to an app that declares CAMERA without holding it.
+            checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED -> takePhoto()
+            else -> requestPermissions(arrayOf(Manifest.permission.CAMERA), REQUEST_CAMERA)
+        }
+    }
+
+    private fun takePhoto() {
+        val shot = AttachmentStaging.cameraFile(this)
+        val uri = AttachmentStaging.contentUri(this, shot)
+        cameraShot = shot
+        startForPhotos(REQUEST_CAMERA, tr("No camera app is available.")) {
+            AttachmentStaging.grantCameraWrite(this, uri)
+            ActivityResultContracts.TakePicture().createIntent(this, uri)
+        }
+    }
+
+    private fun startForPhotos(request: Int, unavailable: String, intent: () -> Intent) {
+        try {
+            @Suppress("DEPRECATION")
+            startActivityForResult(intent(), request)
+        } catch (_: ActivityNotFoundException) {
+            refusePhotos(unavailable)
+        } catch (_: SecurityException) {
+            refusePhotos(unavailable)
+        }
+    }
+
+    private fun refusePhotos(reason: String) {
+        Toast.makeText(this, reason, Toast.LENGTH_LONG).show()
+        answerFileInput(emptyList())
+    }
+
+    private fun answerFileInput(photos: List<Uri>) {
+        if (photos.isEmpty()) cameraShot?.delete()
+        cameraShot = null
+        fileInput?.onReceiveValue(photos.toTypedArray().takeIf { it.isNotEmpty() })
+        fileInput = null
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == MiniAppDevice.REQUEST_PERMISSION) device?.onPermissions()
+        if (requestCode != REQUEST_CAMERA || fileInput == null) return
+        if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) takePhoto()
+        else refusePhotos(tr("Taking a photo or video needs camera access. You can allow it in Settings."))
+    }
+
+    @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        when (requestCode) {
+            REQUEST_PICK -> answerFileInput(PICK_SEVERAL.parseResult(resultCode, data))
+            REQUEST_CAMERA -> {
+                val shot = cameraShot?.takeIf { resultCode == RESULT_OK && it.length() > 0 }
+                answerFileInput(listOfNotNull(shot?.let { AttachmentStaging.contentUri(this, it) }))
+            }
+            MiniAppDevice.REQUEST_SCAN -> device?.onScanned(data?.getStringExtra(MiniAppScanActivity.EXTRA_CODE))
+            MiniAppDevice.REQUEST_CONFIRM -> device?.onConfirmed(resultCode)
+        }
     }
 
     /** True when the app's dashboard needs an unlock first; raises the lock so Conduit asks. */
@@ -138,7 +319,10 @@ class MiniAppActivity : Activity() {
     /** Closes the runner if its app was removed or replaced, and reloads it if its page changed. */
     private fun checkStillCurrent() {
         val shown = loaded ?: return
-        val now = MiniAppStore.get(this, shown.id)
+        val slot = MiniAppStore.slot(this, shown.id)
+        // It may still be saved, so what the person is doing in it stays open.
+        if (slot == MiniAppStore.Slot.Unreadable) return
+        val now = (slot as? MiniAppStore.Slot.Saved)?.record
         when {
             now == null || now.instance != shown.instance -> finishAndRemoveTask()
             now.spec.html != shown.spec.html -> recreate()
@@ -157,20 +341,37 @@ class MiniAppActivity : Activity() {
         val origin = MiniAppParse.origin(record.id, record.instance)
         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
             WebViewCompat.addWebMessageListener(this, BRIDGE, setOf(origin)) { _, message, sourceOrigin, isMainFrame, reply ->
-                // Only this app's own top-level page may ask; never an iframe, never another page.
-                if (!isMainFrame || sourceOrigin.toString().trimEnd('/') != origin) return@addWebMessageListener
-                val request = runCatching { JSONObject(message.data.orEmpty()) }.getOrNull() ?: return@addWebMessageListener
-                val callId = request.optString("id")
-                val prompt = request.optString("prompt")
-                scope.launch {
-                    val (ok, text) = MiniAppAsk.answer(application as ConduitApp, record, prompt)
-                    val out = JSONObject().put("id", callId).put("ok", ok).put("text", text)
-                    runCatching { reply.postMessage(out.toString()) }
-                }
+                receive(record, message.data.orEmpty(), sourceOrigin, isMainFrame) { runCatching { reply.postMessage(it.toString()) } }
             }
         }
         webChromeClient = object : WebChromeClient() {
             override fun onCreateWindow(view: WebView?, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message?) = false
+
+            /**
+             * Android gives the asking frame's origin. A frame with the app's own
+             * can already do all the page can, since it reaches into the page.
+             */
+            override fun onPermissionRequest(request: PermissionRequest) {
+                val device = device.takeIf { isOwn(record, request.origin) } ?: return request.deny()
+                device.receive(request)
+            }
+
+            override fun onShowFileChooser(
+                view: WebView,
+                input: ValueCallback<Array<Uri>>,
+                params: FileChooserParams,
+            ): Boolean {
+                // Android doesn't say which frame asked, so the app's own page is asked whether it did.
+                view.evaluateJavascript("window.${MiniAppParse.PICKED}&&${MiniAppParse.PICKED}()") { own ->
+                    if (own == "true" && !isFinishing && !isDestroyed) choosePhotos(input, params) else input.onReceiveValue(null)
+                }
+                return true
+            }
+
+            /** `element.requestFullscreen()`: a video or other view fills the screen until the page or Back ends it. */
+            override fun onShowCustomView(view: View, callback: CustomViewCallback) = showFullscreen(view, callback)
+
+            override fun onHideCustomView() = hideFullscreen()
         }
         webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
@@ -187,6 +388,7 @@ class MiniAppActivity : Activity() {
              * own is stopped and the app reloaded.
              */
             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+                device?.reset()
                 val target = url?.toUri() ?: return
                 val web = target.scheme.equals("http", ignoreCase = true) || target.scheme.equals("https", ignoreCase = true)
                 // Other schemes (data:, about:) get an opaque origin, which the bridge never answers.
@@ -204,8 +406,30 @@ class MiniAppActivity : Activity() {
         loadApp(this, record)
     }
 
+    /** One message to the bridge. Only this app's own top-level page may ask; never an iframe, never another page. */
+    internal fun receive(record: MiniAppRecord, data: String, from: Uri, isMainFrame: Boolean, reply: (JSONObject) -> Unit) {
+        if (!isMainFrame || !isOwn(record, from)) return
+        val request = runCatching { JSONObject(data) }.getOrNull() ?: return
+        if (request.has("device") || request.has("stop")) {
+            device?.receive(request, reply)
+            return
+        }
+        val prompt = request.optString("prompt")
+        // An image that isn't text stays in the list, so the question is refused and not sent without it.
+        val images = request.optJSONArray("images")?.let { list -> List(list.length()) { list.optString(it) } }.orEmpty()
+        scope.launch {
+            val (ok, text) = MiniAppAsk.answer(application as ConduitApp, record, prompt, images)
+            reply(JSONObject().put("id", request.optString("id")).put("ok", ok).put("text", text))
+        }
+    }
+
+    private fun isOwn(record: MiniAppRecord, origin: Uri) =
+        origin.toString().trimEnd('/') == MiniAppParse.origin(record.id, record.instance)
+
     private fun loadApp(view: WebView, record: MiniAppRecord) {
-        val html = MiniAppParse.withBridge(record.spec.html, BRIDGE)
+        // Any other WebView, such as the one of an Android without Google's apps, crashes Conduit when a page uses BarcodeDetector.
+        val google = WebViewCompat.getCurrentWebViewPackage(this)?.packageName in GOOGLE_WEBVIEWS
+        val html = MiniAppParse.withBridge(record.spec.html, BRIDGE, MiniAppDevice.lacking(this), barcodeDetector = google)
         view.loadDataWithBaseURL(MiniAppParse.origin(record.id, record.instance) + "/", html, "text/html", "UTF-8", null)
     }
 
@@ -213,7 +437,12 @@ class MiniAppActivity : Activity() {
         const val BRIDGE = "ConduitMiniApp"
         private const val HOST = "mini-app"
         private const val SHORTCUT_PREFIX = "mini-app:"
-        private const val ICON_PX = 216
+        private val GOOGLE_WEBVIEWS = setOf("com.google.android.webview", "com.android.chrome")
+        private const val REQUEST_PICK = 1
+        private const val REQUEST_CAMERA = 2
+        private const val TAP_MS = 30_000L
+        private val PICK_ONE = ActivityResultContracts.PickVisualMedia()
+        private val PICK_SEVERAL = ActivityResultContracts.PickMultipleVisualMedia(MiniAppPhotos.MAX_PHOTOS)
 
         fun link(id: String, instance: String? = null): Uri =
             "conduit://$HOST/$id".toUri().buildUpon()
@@ -240,28 +469,22 @@ class MiniAppActivity : Activity() {
         }
 
         fun shortcut(context: Context, record: MiniAppRecord): ShortcutInfoCompat =
-            ShortcutInfoCompat.Builder(context, SHORTCUT_PREFIX + record.id)
-                .setShortLabel(record.spec.title.take(25))
-                .setLongLabel(record.spec.title)
-                .setIcon(IconCompat.createWithAdaptiveBitmap(icon(record)))
-                .setIntent(intent(context, record.id, record.instance))
-                .build()
+            LauncherShortcuts.shortcut(
+                context,
+                SHORTCUT_PREFIX + record.id,
+                record.spec.title.take(LauncherShortcuts.SHORT_LABEL_MAX),
+                record.spec.title,
+                icon(record),
+                intent(context, record.id, record.instance),
+            )
 
-        /**
-         * Asks the launcher to place the app's icon; false when it can't. A
-         * removed app's icon was disabled, so it's enabled again first, or
-         * the launcher would refuse to pin the same id.
-         */
-        fun pin(context: Context, record: MiniAppRecord): Boolean {
-            if (!ShortcutManagerCompat.isRequestPinShortcutSupported(context)) return false
-            runCatching { ShortcutManagerCompat.enableShortcuts(context, listOf(shortcut(context, record))) }
-            return runCatching { ShortcutManagerCompat.requestPinShortcut(context, shortcut(context, record), null) }
-                .getOrDefault(false)
-        }
+        /** Asks the launcher to place the app's icon; false when it can't. */
+        fun pin(context: Context, record: MiniAppRecord): Boolean =
+            LauncherShortcuts.pin(context, shortcut(context, record))
 
         /** Redraws an icon already on the home screen after the app changed (its title or icon). */
         fun refreshShortcut(context: Context, record: MiniAppRecord) {
-            runCatching { ShortcutManagerCompat.updateShortcuts(context, listOf(shortcut(context, record))) }
+            LauncherShortcuts.refresh(context, shortcut(context, record))
         }
 
         /**
@@ -275,23 +498,8 @@ class MiniAppActivity : Activity() {
 
         fun iconColor(record: MiniAppRecord): Int = record.spec.color ?: ConduitColors.Accent.toArgb()
 
-        /**
-         * An adaptive icon: the app's color with its emoji or first letter,
-         * sized to stay inside the launcher's mask (the middle two thirds).
-         */
-        fun icon(record: MiniAppRecord, px: Int = ICON_PX): Bitmap {
-            val bitmap = createBitmap(px, px)
-            val canvas = Canvas(bitmap)
-            canvas.drawColor(iconColor(record))
-            val glyph = record.spec.icon ?: record.spec.title.trim().take(1).uppercase()
-            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = MiniAppLogic.glyphColor(iconColor(record))
-                textAlign = Paint.Align.CENTER
-                textSize = px * 0.32f
-            }
-            val y = px / 2f - (paint.descent() + paint.ascent()) / 2f
-            canvas.drawText(glyph, px / 2f, y, paint)
-            return bitmap
-        }
+        /** The app's adaptive icon: its colour with its emoji or first letter. */
+        fun icon(record: MiniAppRecord, px: Int = LauncherShortcuts.ICON_PX): Bitmap =
+            LauncherShortcuts.icon(iconColor(record), record.spec.icon ?: record.spec.title.trim().take(1).uppercase(), px)
     }
 }

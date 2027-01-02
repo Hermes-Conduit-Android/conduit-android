@@ -1,5 +1,6 @@
 package app.conduit.android.ui.render
 
+import app.conduit.android.data.ChatLongReplies
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -129,6 +130,38 @@ class MarkdownDocumentParserTest {
         assertTrue(quote.blocks[1] is MarkdownBlock.ListBlock)
     }
 
+    private fun cutQuote(shown: String, cutOff: String) =
+        MarkdownDocumentParser.parse(shown, cutOff).last() as MarkdownBlock.BlockQuote
+
+    @Test
+    fun aQuoteCutByACollapsedReplyKnowsItsWholeText() {
+        val quote = cutQuote("> a\n>\n> > b\n>", "> > c\n> d\n\n> other")
+        assertEquals("a\n\n> b", quote.rawText)
+        assertEquals("a\n\n> b\n\n> c\nd", quote.wholeText)
+        // The blank line ended the first inner quote.
+        assertEquals("b", (quote.blocks.last() as MarkdownBlock.BlockQuote).wholeText)
+        val inner = cutQuote("> > b", "> > c\n> d").blocks.last() as MarkdownBlock.BlockQuote
+        assertEquals("b\nc", inner.wholeText)
+    }
+
+    @Test
+    fun aCrlfReplyCutByACollapsedReplyKeepsItsWholeQuote() {
+        val raw = (1..40).joinToString("\r\n") { "> line $it" }
+        val shown = ChatLongReplies.firstLines(raw, 15)
+        val cutOff = ChatLongReplies.normalisedLines(raw).substring(shown.length).removePrefix("\n")
+        val quote = cutQuote(shown, cutOff)
+        assertEquals((1..40).joinToString("\n") { "line $it" }, quote.wholeText)
+    }
+
+    @Test
+    fun aQuoteThatIsCompleteTakesNothingFromTheCutOffText() {
+        assertEquals("a", cutQuote("> a", "\n> b").wholeText)
+        assertEquals("a", cutQuote("> a", "b\n> c").wholeText)
+        assertEquals("a", cutQuote("> a", "").wholeText)
+        val first = MarkdownDocumentParser.parse("> a\n\ntext", "> b").first() as MarkdownBlock.BlockQuote
+        assertEquals("a", first.wholeText)
+    }
+
     @Test
     fun fencedCodeBlocksPreserveLanguageAndContent() {
         val md = """
@@ -206,5 +239,24 @@ class MarkdownDocumentParserTest {
         val blocks = MarkdownDocumentParser.parse("![Diagram](https://example.com/a.png \"title\")")
         assertEquals(1, blocks.size)
         assertEquals(MarkdownBlock.Image("Diagram", "https://example.com/a.png"), blocks[0])
+    }
+
+    @Test
+    fun aQuoteWithAnInlineFormulaIsOneQuote() {
+        val blocks = MarkdownDocumentParser.parse("> Before \$x\$ after\n> second")
+        assertEquals(1, blocks.size)
+        val quote = blocks[0] as MarkdownBlock.BlockQuote
+        assertEquals("Before \$x\$ after\nsecond", quote.rawText)
+        assertEquals("Before \$x\$ after\nsecond", quote.wholeText)
+        assertEquals(1, quote.blocks.size)
+        assertEquals(MarkdownBlock.Paragraph("Before \$x\$ after\nsecond"), quote.blocks[0])
+    }
+
+    @Test
+    fun aListItemWithAnInlineFormulaStaysOneItem() {
+        val blocks = MarkdownDocumentParser.parse("- item with \$x\$ inside\n- second item")
+        assertEquals(1, blocks.size)
+        val items = (blocks[0] as MarkdownBlock.ListBlock).items
+        assertEquals(listOf("item with \$x\$ inside", "second item"), items.map { it.text })
     }
 }

@@ -88,6 +88,15 @@ class MiniAppGuidanceTest {
     }
 
     @Test
+    fun guideListsMoreThanAHandfulOfApps() {
+        val apps = (1..60).map { MiniAppParse.parse("""<meta name="conduit-app-id" content="app-$it"><title>A</title>""")!! }
+            .map { MiniAppRecord(it.id, it, "dash", "ada", 0L) }
+        val guide = MiniAppGuidance.guide(apps)
+        assertTrue("id=\"app-50\"" in guide)
+        assertFalse("id=\"app-51\"" in guide)
+    }
+
+    @Test
     fun aFailingAppListStillSendsTheGuide() {
         MiniAppGuidance.savedApps = { error("disk") }
         assertNotNull(MiniAppGuidance.middlewareAnnotation("make a timer app", "dash", false))
@@ -99,6 +108,20 @@ class MiniAppGuidanceTest {
         val bot = ChatMessage(id = "2", role = Role.Assistant, text = "Here.\n```conduit-app\n<p>x</p>\n```")
         assertFalse(MiniAppGuidance.chatContainsMiniApp(listOf(user)))
         assertTrue(MiniAppGuidance.chatContainsMiniApp(listOf(user, bot)))
+    }
+
+    @Test
+    fun guideCoversNotificationsRemindersAndBackgroundWork() {
+        val guide = MiniAppGuidance.guide(emptyList())
+        for (part in listOf(
+            "hermes.device.notify", "hermes.device.dismiss", "hermes.device.remind", "hermes.device.cancelReminder",
+            "hermes.device.refresh", "hermes.device.cancelRefresh", "hermes.device.background", "hermes.device.foreground",
+            "hermes.device.overlay", "hermes.device.notifications", "hermes.device.dnd",
+            "fullScreen: true", "exact: true", "'notify'", "'refresh'", "'overlay'", "'dnd'",
+        )) {
+            assertTrue(part, part in guide)
+        }
+        assertFalse("?." in guide)
     }
 
     @Test

@@ -21,6 +21,8 @@ data class ConduitSessionLink(
     val sessionId: String,
     val profile: String?,
     val dashboard: String? = null,
+    /** Only a return from the floating bubble can name a combined dashboard here. */
+    internal val combinedId: String? = null,
 ) {
     companion object {
         private const val MAX_TOKEN = 128

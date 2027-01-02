@@ -1,5 +1,6 @@
 package app.conduit.android.ui
 
+import android.os.CancellationSignal
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -7,6 +8,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.TextRange
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.conduit.android.data.PickedFile
 import app.conduit.android.data.WorkspaceApi
 import app.conduit.android.data.WorkspaceDocument
 import app.conduit.android.data.WorkspaceFailure
@@ -22,13 +24,24 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 
 /** Where a change goes, taken when it starts: switching dashboard, profile or folder never redirects it. */
-class WorkspaceTarget(val api: WorkspaceApi, val dashboard: String?, val profile: String, val root: String) {
+class WorkspaceTarget(
+    val api: WorkspaceApi,
+    val dashboard: String?,
+    val profile: String,
+    val root: String,
+    /** [root] as the host names it: the root may be a link or `~`. */
+    val top: String = root,
+) {
 
     /** Whether the host would read [entry]'s path, and the folder around it, as they are. */
     fun canChange(entry: WorkspaceEntry): Boolean =
         listOf(root, entry.path, WorkspacePaths.parent(entry.path).orEmpty()).all(WorkspacePaths::isExact)
+
+    /** Whether [entry] can go to another folder too, where the host reads its name again. */
+    fun canCarry(entry: WorkspaceEntry): Boolean = canChange(entry) && WorkspacePaths.isExact(entry.name)
 
     /** [entry]'s date and then its bytes, so the date is never newer than the text. Null when it is gone. */
     internal suspend fun read(entry: WorkspaceEntry, maxBytes: Int = Int.MAX_VALUE): HostFile? {
@@ -63,11 +76,28 @@ sealed interface WorkspaceDialog {
 
     class Create(override val target: WorkspaceTarget, val folder: String, val isDirectory: Boolean) : WorkspaceDialog
     class Rename(override val target: WorkspaceTarget, val entry: WorkspaceEntry) : WorkspaceDialog
+    class Move(override val target: WorkspaceTarget, val entry: WorkspaceEntry) : WorkspaceDialog {
+        /** The folder the sheet shows, which is where Move Here moves to. */
+        var folder by mutableStateOf(target.top)
+            internal set
+    }
     class Delete(override val target: WorkspaceTarget, val entry: WorkspaceEntry) : WorkspaceDialog
 }
 
 /** The file in the viewer; without a [target] it can only be read. */
-class WorkspaceViewing(val entry: WorkspaceEntry, val target: WorkspaceTarget?)
+data class WorkspaceViewing(
+    val entry: WorkspaceEntry,
+    val target: WorkspaceTarget?,
+    /** Opened from a search, whose row may be out of date: only the host's own answer shows. */
+    val fromSearch: Boolean = false,
+    /** The line to show first, counted from 1. */
+    val line: Int? = null,
+    /** The host's own search counts lines as Python does. One over SSH, whose matches have no date, only at "\n". */
+    val pythonLines: Boolean = line != null && entry.modified != null,
+)
+
+/** An entry to paste, with the target it was copied from. */
+private class WorkspaceCopied(val entry: WorkspaceEntry, val target: WorkspaceTarget)
 
 class WorkspaceNotice(val title: String, val message: String)
 
@@ -100,12 +130,27 @@ class WorkspaceEditsViewModel(
         private set
     internal var editor by mutableStateOf<WorkspaceEditor?>(null)
         private set
+    /** The upload that runs, for its dialog. */
+    internal var upload by mutableStateOf<WorkspaceUpload?>(null)
+        private set
+    private var uploadJob: Job? = null
+    /** Where the files being picked go: taken when the picker opens. */
+    private var pickingFor: Pair<WorkspaceTarget, String>? = null
     private var preparation: Job? = null
+    private var copied by mutableStateOf<WorkspaceCopied?>(null)
 
     fun ask(question: WorkspaceDialog) {
         if (busy) return
         dialogError = null
         dialog = question
+    }
+
+    /** Shows [folder] in the open Move sheet. */
+    fun browse(folder: String) {
+        val asked = dialog as? WorkspaceDialog.Move ?: return
+        if (busy) return
+        dialogError = null
+        asked.folder = folder
     }
 
     fun dismissDialog() {
@@ -120,8 +165,12 @@ class WorkspaceEditsViewModel(
         change = null
     }
 
-    fun view(entry: WorkspaceEntry, target: WorkspaceTarget?) {
-        viewing = WorkspaceViewing(entry, target)
+    fun view(entry: WorkspaceEntry, target: WorkspaceTarget?, fromSearch: Boolean = false, line: Int? = null) {
+        viewing = WorkspaceViewing(entry, target, fromSearch, line)
+    }
+
+    fun say(title: String, message: String) {
+        notice = WorkspaceNotice(title, message)
     }
 
     fun closeViewer() {
@@ -129,17 +178,71 @@ class WorkspaceEditsViewModel(
         viewing = null
     }
 
-    /** Answers the open [dialog]; [rawName] is what was typed, unused by a delete. */
+    fun copy(entry: WorkspaceEntry, target: WorkspaceTarget) {
+        copied = WorkspaceCopied(entry, target)
+    }
+
+    /** What was copied, when it can be pasted into [folder]: under the same root, and never a folder into itself. */
+    fun pasteable(target: WorkspaceTarget, folder: String): WorkspaceEntry? = copied?.takeIf {
+        val from = it.target
+        from.dashboard == target.dashboard && from.profile == target.profile && from.root == target.root &&
+            !(it.entry.isDirectory && WorkspacePaths.isIn(folder, it.entry.path))
+    }?.entry
+
+    /** Copies [entry] beside itself, or into [folder]. */
+    fun duplicate(target: WorkspaceTarget, entry: WorkspaceEntry, folder: String? = null) =
+        perform(target) { target.api.duplicate(target.root, entry, folder, target.profile) }
+
+    /** Files are about to be picked for [folder]. */
+    fun pickFor(target: WorkspaceTarget, folder: String) {
+        pickingFor = target to folder
+    }
+
+    /** Uploads what was picked, through copies in [copies]. Leaving the screen for good stops it. */
+    fun upload(picked: List<(CancellationSignal) -> PickedFile>, copies: File) {
+        val into = pickingFor
+        pickingFor = null
+        if (picked.isEmpty()) return
+        if (into == null || busy) {
+            // Android ended the app while the picker was open.
+            notice = WorkspaceNotice(tr("Couldn't do that"), uploadMoved())
+            return
+        }
+        busy = true
+        val running = WorkspaceUpload(into.first, into.second, picked.size, copies, activeDashboard)
+        upload = running
+        uploadJob = viewModelScope.launch {
+            try {
+                running.run(picked)
+            } finally {
+                notice = running.summary()
+                if (running.reachedHost) change = WorkspaceChange(running.target.root, succeeded = notice == null)
+                upload = null
+                busy = false
+            }
+        }
+    }
+
+    fun stopUpload() {
+        uploadJob?.cancel()
+    }
+
+    /** Answers the open [dialog]; [rawName] is what was typed, unused by a move or a delete. */
     fun confirm(rawName: String = "") {
         val asked = dialog ?: return
         val api = asked.target.api
         val root = asked.target.root
         val profile = asked.target.profile
         when (asked) {
-            is WorkspaceDialog.Delete -> perform(asked, asked.entry) { api.delete(root, asked.entry, profile) }
+            is WorkspaceDialog.Delete -> perform(asked.target, asked.entry) { api.delete(root, asked.entry, profile) }
+            is WorkspaceDialog.Move -> {
+                val folder = asked.folder
+                if (!WorkspacePaths.canMove(asked.entry.path, folder)) return
+                perform(asked.target, asked.entry) { api.move(root, asked.entry, folder, profile) }
+            }
             is WorkspaceDialog.Create -> {
                 val name = WorkspaceDocument.validName(rawName) ?: return
-                perform(asked) {
+                perform(asked.target) {
                     if (asked.isDirectory) {
                         api.makeFolder(root, asked.folder, name, profile)
                     } else {
@@ -156,13 +259,13 @@ class WorkspaceEditsViewModel(
                 val name = WorkspaceDocument.validName(rawName) ?: return
                 if (name == asked.entry.name) return dismissDialog()
                 val folder = WorkspacePaths.parent(asked.entry.path) ?: return
-                perform(asked, asked.entry) { api.rename(root, asked.entry, folder, name, profile) }
+                perform(asked.target, asked.entry) { api.rename(root, asked.entry, folder, name, profile) }
             }
         }
     }
 
     /** Sends one change, once. Whatever comes of it, the folders are read again; [gone] is what it takes away. */
-    private fun perform(asked: WorkspaceDialog, gone: WorkspaceEntry? = null, send: suspend () -> Unit) {
+    private fun perform(target: WorkspaceTarget, gone: WorkspaceEntry? = null, send: suspend () -> Unit) {
         if (busy) return
         busy = true
         dialogError = null
@@ -178,19 +281,20 @@ class WorkspaceEditsViewModel(
             val refused = failure != null && isWorkspaceRefusal(failure)
             val taken = gone?.takeIf { !refused }
             if (taken != null && viewing?.entry?.path?.let { WorkspacePaths.isIn(it, taken.path) } == true) closeViewer()
+            if (taken != null && copied?.entry?.path?.let { WorkspacePaths.isIn(it, taken.path) } == true) copied = null
             when {
                 failure == null -> dialog = null
-                refused && asked !is WorkspaceDialog.Delete -> dialogError = workspaceChangeMessage(failure)
+                refused && dialog != null && dialog !is WorkspaceDialog.Delete -> dialogError = workspaceChangeMessage(failure)
                 else -> {
                     dialog = null
                     notice = if (refused) WorkspaceNotice(tr("Couldn't do that"), workspaceChangeMessage(failure))
                     else WorkspaceNotice(tr("Hermes didn't confirm this"), tr("It may have been done. Check the folder before you try again."))
                 }
             }
-            change = WorkspaceChange(asked.target.root, succeeded = failure == null)
+            change = WorkspaceChange(target.root, succeeded = failure == null)
             busy = false
             // Last: a folder's copies are looked for in the whole cache.
-            taken?.let { forget(asked.target, it) }
+            taken?.let { forget(target, it) }
         }
     }
 
@@ -225,7 +329,7 @@ class WorkspaceEditsViewModel(
             val saved = open.save(replacing) ?: return@launch catchUp(open.target, open.entry, open.latest)
             forget(open.target, saved)
             // Another file may have been opened meanwhile.
-            if (viewing?.entry?.path == saved.path) viewing = WorkspaceViewing(saved, open.target)
+            if (viewing?.entry?.path == saved.path) viewing = viewing?.copy(entry = saved, target = open.target)
             change = WorkspaceChange(open.target.root, succeeded = true)
             // Words typed during the save stay open as a draft of their own.
             if (editor === open && !open.hasChanges) editor = null
@@ -248,9 +352,11 @@ class WorkspaceEditsViewModel(
         val now = entry.copy(size = host.bytes.size.toLong(), modified = host.modified)
         val copy = withContext(Dispatchers.IO) { cache?.load(target.profile, now.path, now.size, now.modified) }
         if (copy != null && !copy.truncated && copy.text != String(host.bytes)) forget(target, now)
-        val shown = viewing?.entry
-        if (shown?.path != now.path || shown == now) return
-        viewing = WorkspaceViewing(now, target)
+        val shown = viewing
+        if (shown?.entry?.path != now.path || shown.entry == now) return
+        viewing = shown.copy(entry = now, target = target)
+        // A search's row lacks a size, and over SSH a date: that alone is no change.
+        if (shown.entry.run { copy(size = size ?: now.size, modified = modified ?: now.modified) } == now) return
         change = WorkspaceChange(target.root, succeeded = true, found = true)
     }
 

@@ -9,6 +9,7 @@ import android.telecom.PhoneAccount
 import android.telecom.PhoneAccountHandle
 import android.telecom.TelecomManager
 import android.util.Log
+import app.conduit.android.proto.HermesCallOpening
 import app.conduit.android.push.ChatAlternateIds
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -195,6 +196,9 @@ class AnsweredCall internal constructor(
     internal fun belongsTo(dashboardId: String?) = !dashboardId.isNullOrBlank() && ring.dashboardId == dashboardId
 
     internal val sessionId = ring.sessionId?.trim()?.takeIf { it.isNotEmpty() }
+
+    /** Why Hermes called, once the call's voice has read its chat. */
+    internal var opening: HermesCallOpening? = null
 
     private val _closed = MutableStateFlow(false)
     internal val closed = _closed.asStateFlow()

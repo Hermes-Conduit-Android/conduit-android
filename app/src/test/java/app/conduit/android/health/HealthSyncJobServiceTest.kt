@@ -19,6 +19,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -185,6 +186,23 @@ class HealthSyncJobServiceTest {
         } finally { scope.cancel() }
     }
 
+    @Test fun `choices changed mid-pass stop it and the new ones go right after`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val host = HealthHost()
+            val source = FakeSource()
+            val c = testController(scope, bindHost = { host.call }, source = source)
+            var sentBefore = 0
+            source.onRead = { source.onRead = null; sentBefore = host.batches.size; c.setCategories(setOf(HealthCategory.SLEEP)) }
+
+            c.syncInBackground()
+            val after = host.batches.drop(sentBefore)
+            assertTrue(after.isNotEmpty())
+            after.forEach { assertEquals(listOf("sleep"), it["categories"]!!.jsonArray.map { c -> c.jsonPrimitive.content }) }
+            assertEquals(noon, c.state.value.sync.lastSyncMillis)
+        } finally { scope.cancel() }
+    }
+
     @Test fun `availability loss clears background state and cancels schedule`() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         try {
@@ -215,5 +233,18 @@ class HealthSyncJobServiceTest {
             assertTrue(withTimeout(2_000L) { off.await() })
             assertFalse(c.state.value.isOn)
         } finally { scope.cancel() }
+    }
+
+    @Test fun `a widget grant cannot enable sharing or schedule a sync`() = runBlocking {
+        val steps = HealthConnectSource.readPermission(HealthMetric.STEPS)
+        assertEquals("android.permission.health.READ_STEPS", steps)
+        val permissions = setOf(steps, HealthPermission.PERMISSION_READ_HEALTH_DATA_IN_BACKGROUND)
+        val controller = testController(this, categories = emptySet(), bindHost = { error("Sharing is off") }, granted = { permissions })
+        val before = controller.state.value.preferences
+        controller.onAppOpened()
+        controller.syncInBackground()
+        assertEquals(before, controller.state.value.preferences)
+        assertFalse(controller.state.value.isOn)
+        assertEquals(ScheduleAction.CANCEL, controller.backgroundScheduleAction())
     }
 }

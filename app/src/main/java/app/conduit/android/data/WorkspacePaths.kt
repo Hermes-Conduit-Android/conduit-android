@@ -25,6 +25,12 @@ object WorkspacePaths {
      */
     fun isExact(path: String): Boolean = path.isNotEmpty() && !stripped(path.first()) && !stripped(path.last())
 
+    /** Whether the plugin takes [name] for a new file and keeps it as it is. */
+    fun isExactName(name: String): Boolean {
+        val bytes = name.toByteArray()
+        return isExact(name) && WorkspaceDocument.validName(name) != null && bytes.size <= MAX_NAME_BYTES && String(bytes) == name
+    }
+
     /** Python's `str.strip` also takes U+0085, which Kotlin doesn't count as white space. */
     private fun stripped(char: Char): Boolean = char.isWhitespace() || char == '\u0085'
 
@@ -46,6 +52,12 @@ object WorkspacePaths {
         return separators.any { separator ->
             path.startsWith(if (base.endsWith(separator)) base else base + separator)
         }
+    }
+
+    /** Whether [source] may go into [folder]: not where it already is, and never into itself or a folder in it (iOS `canMove`). */
+    fun canMove(source: String, folder: String): Boolean {
+        val to = normalized(folder)
+        return !isIn(to, source) && parent(source)?.let(::normalized) != to
     }
 
     /** [path]'s last part, split as [isIn] splits. */
@@ -108,6 +120,7 @@ object WorkspacePaths {
         }
     }
 
+    private const val MAX_NAME_BYTES = 255
     private val WINDOWS_ABSOLUTE = Regex("""^[A-Za-z]:[\\/]""")
     private val WINDOWS_ROOT = Regex("""^[A-Za-z]:[\\/]?$""")
     private val WINDOWS_DRIVE = Regex("""^[A-Za-z]:$""")

@@ -236,6 +236,17 @@ fun PhoneSettingsScreen(
         title = tr("Calendar & phone"),
         subtitle = if (prefs.isOn) trf("Sharing with %s", profile) else tr("Off by default"),
         onBack = onBack,
+        anchorItemKeys = mapOf(
+            tr("Sharing") to "phone-status",
+            tr("Calendar") to "phone-calendar-reminders",
+            tr("Saved reminders") to "phone-saved-reminders",
+            tr("Changes from Hermes") to "phone-changes",
+            tr("Focus and phone status") to "sec-status-focus",
+            tr("Alarms and timers") to "sec-alarms",
+            tr("People") to "sec-people",
+            tr("Shortcuts") to "sec-shortcuts",
+            tr("Other profiles") to "phone-other-profiles",
+        ),
         actions = {
             SettingsStatusPill(
                 label = if (prefs.isOn) tr("Sharing") else tr("Off"),

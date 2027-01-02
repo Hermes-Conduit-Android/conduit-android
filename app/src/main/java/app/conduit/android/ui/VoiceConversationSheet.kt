@@ -10,6 +10,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -71,7 +72,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -81,6 +85,8 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -97,6 +103,9 @@ import app.conduit.android.launch.PendingScreenshot
 import app.conduit.android.launch.PendingVoiceLaunch
 import app.conduit.android.launch.SharedPictureKind
 import app.conduit.android.data.trf
+import app.conduit.android.proto.ApprovalStatus
+import app.conduit.android.proto.HermesCallCopy
+import app.conduit.android.proto.HermesCallOpening
 import app.conduit.android.ui.theme.ClampedFontScale
 import app.conduit.android.ui.theme.ConduitBackdrop
 import app.conduit.android.ui.theme.ConduitColors
@@ -110,13 +119,19 @@ import app.conduit.android.voice.VoiceConversationController
 import app.conduit.android.voice.VoiceMode
 import app.conduit.android.voice.VoiceState
 import app.conduit.android.voice.VoiceStatusCopy
-import app.conduit.android.voice.live.DirectLiveProvider
 import app.conduit.android.voice.live.GeminiLiveConversationController
 import app.conduit.android.voice.live.GeminiLiveInstructions
+import app.conduit.android.voice.live.GptLiveAudioRoute
+import app.conduit.android.voice.live.GptLiveConversationController
+import app.conduit.android.voice.live.GptLiveInstructions
+import app.conduit.android.voice.live.GptLiveProvider
+import app.conduit.android.voice.live.LiveVoiceProvider
 import app.conduit.android.voice.live.LocalLiveConversationController
 import app.conduit.android.voice.live.LocalLiveRedirectResult
+import app.conduit.android.voice.live.WebRtcGptLivePeer
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlin.math.hypot
@@ -124,6 +139,7 @@ import kotlin.math.hypot
 /** A [ChatViewModel] as the chat a voice conversation talks through. */
 class ChatVoicePort(private val vm: ChatViewModel, private val classic: Boolean = false) : VoiceChatPort {
     override val updates = vm.state.map { it.messages to it.busy }
+    override val waitsForUser = vm.state.map { it.needsUser }
     override fun send(text: String) = vm.send(text, voiceTurn = classic, spoken = true)
     override fun stop() = vm.stop()
 }
@@ -134,7 +150,7 @@ internal fun voiceStatusCopy(controller: VoiceCall, voiceMode: VoiceMode, botNam
     val paused = controller.isMicrophonePaused
     val interrupt = controller.interruptAvailable
     val connecting = controller.isConnecting
-    val live = voiceMode == VoiceMode.LocalLive || voiceMode.liveProvider != null
+    val live = voiceMode.isLive
     val connectingTitle = if (voiceMode == VoiceMode.GeminiLive) {
         tr("Connecting to Gemini Live…")
     } else {
@@ -142,6 +158,8 @@ internal fun voiceStatusCopy(controller: VoiceCall, voiceMode: VoiceMode, botNam
     }
     val title = when {
         connecting -> connectingTitle
+        // Words said before the recognizer is ready are lost, so don't invite them yet.
+        !live && state == VoiceState.Listening && !paused && !controller.isListeningReady -> tr("Starting microphone…")
         controller.isPushToTalk && controller.isPushToTalkHeld && state == VoiceState.Listening -> tr("Listening")
         controller.isPushToTalk && state == VoiceState.Idle -> tr("Hold to talk")
         live -> when {
@@ -158,7 +176,7 @@ internal fun voiceStatusCopy(controller: VoiceCall, voiceMode: VoiceMode, botNam
         state is VoiceState.Failed -> tr(state.detail)
         controller.isPushToTalk && state == VoiceState.Idle ->
             tr("Hold to talk, let go to send. Close ends the voice session.")
-        live -> ""
+        live -> controller.note
         else -> VoiceStatusCopy.detail(state, paused, interrupt, botName)
     }
     return title to detail
@@ -170,10 +188,21 @@ internal fun createVoiceCall(
     app: ConduitApp,
     viewModel: ChatViewModel,
     pendingPictureKind: () -> SharedPictureKind? = { null },
+    answeredCall: AnsweredCall? = null,
+    onEnded: () -> Unit = {},
 ): VoiceCall {
-    val mode = app.voicePrefs.voiceMode
+    val mode = app.voicePrefs.voiceMode.forCall(answeredCall)
     val liveProvider = mode.liveProvider
     val chatPort = ChatVoicePort(viewModel)
+    // Made once for the call, from the chat it opened: a new controller keeps what was said of it.
+    val opening = answeredCall?.let { call ->
+        call.opening ?: HermesCallOpening(
+            kind = call.ring.call.kind,
+            title = call.ring.call.title ?: viewModel.title.value,
+            result = viewModel.state.value.let { HermesCallOpening.jobResult(call.ring.call.kind, it.messages, it.busy) },
+            reason = call.ring.call.reason,
+        ).also { call.opening = it }
+    }
     return if (mode == VoiceMode.LocalLive) {
         // Before the provider check: Local Live has no live provider (it runs its own session).
         LocalLiveConversationController(
@@ -190,6 +219,23 @@ internal fun createVoiceCall(
                 }
             },
         )
+    } else if (mode == VoiceMode.GptLive) {
+        GptLiveConversationController(
+            prefs = app.voicePrefs,
+            client = app.gptLiveClient { viewModel.activeProfile },
+            chat = chatPort,
+            hasConsent = { GptLiveProvider in app.voicePrefs.liveConsent.value },
+            makePeer = { listener ->
+                WebRtcGptLivePeer(context, listener, route = if (answeredCall?.connection == null) GptLiveAudioRoute(context) else null)
+            },
+            personality = { app.geminiLiveTokens.personality(viewModel.activeProfile) },
+            languageTag = { java.util.Locale.getDefault().toLanguageTag() },
+            isCallFromHermes = answeredCall != null,
+            callOpening = opening,
+            pendingPictureKind = pendingPictureKind,
+            isAttended = { app.hasForegroundActivity() || answeredCall?.connection != null },
+            onEnded = onEnded,
+        )
     } else if (liveProvider != null) {
         GeminiLiveConversationController(
             prefs = app.voicePrefs,
@@ -199,10 +245,14 @@ internal fun createVoiceCall(
             languageTag = { java.util.Locale.getDefault().toLanguageTag() },
             openRelay = { listener -> app.openGrokRelay(listener) },
             pendingPictureKind = pendingPictureKind,
+            callOpening = opening,
         )
     } else {
         VoiceConversationController(
-            context = context,
+            context = context.findActivity() ?: context,
+            answeredCall = answeredCall != null,
+            callOpening = opening,
+            callerName = answeredCall?.ring?.botName ?: HermesCallCopy.DEFAULT_NAME,
             prefs = app.voicePrefs,
             backend = { app.voiceBackend },
             chat = ChatVoicePort(viewModel, classic = true),
@@ -211,6 +261,9 @@ internal fun createVoiceCall(
     }
 }
 
+/** A call from Hermes is Classic's in Local Live, which has no model of its own to say why it rang (iOS). */
+private fun VoiceMode.forCall(answered: AnsweredCall?) = if (this == VoiceMode.LocalLive && answered != null) VoiceMode.Classic else this
+
 /**
  * Asks to open the voice conversation as soon as the next chat is on screen
  * (the gold voice button on the tab bar has no chat of its own yet: iOS opens
@@ -218,7 +271,14 @@ internal fun createVoiceCall(
  */
 object VoiceLaunch {
     private val pending = PendingVoiceLaunch()
+    /** Told when a call starts, on whichever thread starts it. */
+    var onCall: () -> Unit = {}
     @Volatile var active = false
+        set(value) {
+            val starts = value && !field
+            field = value
+            if (starts) onCall()
+        }
 
     /** A request for the chat already on screen (a wake phrase said in it). */
     val requests = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
@@ -303,10 +363,15 @@ fun VoiceConversationSheet(
     val context = LocalContext.current
     val app = context.applicationContext as ConduitApp
     val latestPendingScreenshot = rememberUpdatedState(pendingScreenshot)
+    val latestClose = rememberUpdatedState(onClose)
     val controller: VoiceCall = remember(viewModel) {
-        createVoiceCall(context, app, viewModel) { latestPendingScreenshot.value?.kind }
+        createVoiceCall(
+            context, app, viewModel,
+            pendingPictureKind = { latestPendingScreenshot.value?.kind },
+            answeredCall = answeredCall,
+            onEnded = { latestClose.value() },
+        )
     }
-    val liveController = controller as? GeminiLiveConversationController
     var lastNotifiedScreenshotUri by remember(controller) { mutableStateOf(pendingScreenshot?.attachment?.uri) }
     LaunchedEffect(pendingScreenshot?.attachment?.uri) {
         val current = pendingScreenshot ?: return@LaunchedEffect
@@ -314,17 +379,19 @@ fun VoiceConversationSheet(
         if (uri != lastNotifiedScreenshotUri) {
             lastNotifiedScreenshotUri = uri
             // The Camera tells the call about its own photo.
-            if (current.kind == SharedPictureKind.SCREENSHOT) liveController?.notePendingPicture(GeminiLiveInstructions.pendingPictureNotice(current.kind))
+            if (current.kind == SharedPictureKind.SCREENSHOT) when (controller) {
+                is GeminiLiveConversationController -> controller.notePendingPicture(GeminiLiveInstructions.pendingPictureNotice(current.kind))
+                is GptLiveConversationController -> controller.notePendingPicture(GptLiveInstructions.pictureNotice(current.kind))
+            }
         }
     }
     val discardScreenshot: () -> Unit = {
         val kind = pendingScreenshot?.kind ?: SharedPictureKind.SCREENSHOT
         lastNotifiedScreenshotUri = null
-        liveController?.notePendingPicture(GeminiLiveInstructions.pictureRemovedNotice(kind))
+        controller.notePendingPicture(GeminiLiveInstructions.pictureRemovedNotice(kind))
         onDiscardScreenshot?.invoke()
     }
     val moveScreenshotToNewChat: (() -> Unit)? = onMoveScreenshotToNewChat?.let { move -> { controller.close(); move() } }
-    val latestClose = rememberUpdatedState(onClose)
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted && answeredCall?.isLive != false) controller.start() else latestClose.value()
     }
@@ -336,7 +403,9 @@ fun VoiceConversationSheet(
     }
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     val allowedProviders by app.voicePrefs.liveConsent.collectAsStateWithLifecycle()
-    val consentNeeded = liveController?.provider?.takeIf { it !in allowedProviders }
+    // The mode this call runs on: Hermes may change the setting while it goes on.
+    val voiceMode = remember(controller) { app.voicePrefs.voiceMode.forCall(answeredCall) }
+    val consentNeeded = voiceMode.voiceGoesTo?.takeIf { it !in allowedProviders }
     LaunchedEffect(controller, consentNeeded) {
         if (consentNeeded != null) {
             // Taking the OK back ends a running call.
@@ -361,6 +430,16 @@ fun VoiceConversationSheet(
             VoiceLaunch.active = false
         }
     }
+    // A conversation the user starts holds calls back too (iOS). An answered call has held them since its answer.
+    val active = controller.isActive
+    DisposableEffect(controller, active) {
+        val ownDashboard = viewModel.pictureOrigin() == app.connection.savedCredentials()?.baseUrl
+        // Not while the consent question or the permission prompt is open: no conversation yet.
+        val release = if (active && answeredCall == null && ownDashboard) {
+            app.callPresence.hold(app.pushService.signedInDashboardId(), viewModel.activeProfile)
+        } else null
+        onDispose { release?.invoke() }
+    }
     // Keep phone awake during voice conversations (Settings > Voice > Calls).
     val view = LocalView.current
     DisposableEffect(controller) {
@@ -371,9 +450,7 @@ fun VoiceConversationSheet(
     val close = { controller.close(); onClose() }
     BackHandler(onBack = close)
 
-    // The mode this call runs on: Hermes may change the setting while it goes on.
-    val voiceMode = remember(controller) { app.voicePrefs.voiceMode }
-    val live = voiceMode == VoiceMode.LocalLive || voiceMode.liveProvider != null
+    val live = voiceMode.isLive
     val animateOrb = app.voicePrefs.animateCallOrb
     var showTranscript by remember { mutableStateOf(false) }
 
@@ -480,7 +557,7 @@ fun VoiceConversationSheet(
                     addingPhoto = true
                     scope.launch {
                         try {
-                            photoFailure = addCallPhoto(context, photo, viewModel, liveController)
+                            photoFailure = addCallPhoto(context, photo, viewModel, controller)
                             if (photoFailure == null) Haptics.selection(view)
                         } finally {
                             addingPhoto = false
@@ -553,7 +630,7 @@ internal fun VoiceCallScreen(
     onToggleTranscript: () -> Unit,
     onClose: () -> Unit,
     /** The provider the user hasn't allowed yet: the screen asks in place of the call. */
-    consentNeeded: DirectLiveProvider? = null,
+    consentNeeded: LiveVoiceProvider? = null,
     onAllowConsent: () -> Unit = {},
     /** Null on a device without a camera. */
     onCamera: (() -> Unit)? = null,
@@ -591,6 +668,18 @@ internal fun VoiceCallScreen(
             Haptics.selection(view)
         }
     }
+    val hearsVoice = classicListening && controller.hearsVoice == true
+    var noVoiceYet by remember(controller) { mutableStateOf(false) }
+    LaunchedEffect(controller, classicListening, controller.isListeningReady) {
+        noVoiceYet = false
+        if (!classicListening || !controller.isListeningReady || controller.hearsVoice == null) return@LaunchedEffect
+        val voice = snapshotFlow { controller.hearsVoice }
+        if (withTimeoutOrNull(NO_VOICE_NOTICE_MILLIS) { voice.first { it == true } } == null) {
+            noVoiceYet = true
+            voice.first { it == true }
+            noVoiceYet = false
+        }
+    }
     val orbConnecting = connecting || (classicListening && !controller.isListeningReady)
     val orbState = state.toLiquidOrbState(paused = paused, connecting = orbConnecting)
     val orbOpacity = orbTargetOpacity(state = state, paused = paused, connecting = orbConnecting)
@@ -601,7 +690,8 @@ internal fun VoiceCallScreen(
     }
 
     val displayProfile = profileName.trim().ifEmpty { "Hermes" }
-    val (statusTitle, statusDetail) = voiceStatusCopy(controller, voiceMode, displayProfile)
+    val (statusTitle, usualDetail) = voiceStatusCopy(controller, voiceMode, displayProfile)
+    val statusDetail = if (noVoiceYet) tr("No voice heard yet. If you're speaking, check the microphone.") else usualDetail
 
     val headerTitle = if (live) tr("Voice call") else tr("Voice conversation")
     val headerSubtitle = buildList {
@@ -611,7 +701,7 @@ internal fun VoiceCallScreen(
     }.joinToString(" · ")
 
     Column(modifier = modifier) {
-        // Header: 44dp circular glass Close on left, centered title + ticking clock, 44dp balance spacer on right.
+        // Header: 44dp circular glass Close on left, centered title + ticking clock, 44dp speaker or spacer on right.
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -661,7 +751,22 @@ internal fun VoiceCallScreen(
                 )
             }
             // Mirrors the 44dp leading button so the centered title stays optically centered (iOS LiveVoiceCallSheet).
-            Spacer(Modifier.size(44.dp))
+            val speakerOn = controller.speakerOn
+            if (speakerOn == null) {
+                Spacer(Modifier.size(44.dp))
+            } else {
+                ConduitGlassControl(
+                    onClick = controller::toggleSpeaker,
+                    prominent = speakerOn,
+                    cornerRadius = 22.dp,
+                    modifier = Modifier.size(44.dp).semantics {
+                        contentDescription = tr("Speaker")
+                        toggleableState = ToggleableState(speakerOn)
+                    },
+                ) {
+                    Icon(Icons.AutoMirrored.Outlined.VolumeUp, contentDescription = null, modifier = Modifier.size(20.dp))
+                }
+            }
         }
 
         if (consentNeeded != null) {
@@ -689,6 +794,7 @@ internal fun VoiceCallScreen(
             if (transcriptOpen) {
                 CallTranscriptPane(
                     orbState = orbState,
+                    hearsVoice = hearsVoice,
                     failed = failed,
                     statusTitle = statusTitle,
                     statusDetail = statusDetail,
@@ -699,6 +805,7 @@ internal fun VoiceCallScreen(
             } else {
                 CallOrbStage(
                     orbState = orbState,
+                    hearsVoice = hearsVoice,
                     audioLevel = orbAudioLevel,
                     animateOrb = animateOrb,
                     failed = failed,
@@ -818,6 +925,38 @@ internal fun VoiceCallScreen(
     }
 }
 
+/** How long an open microphone may hear no voice before the screen says so. */
+private const val NO_VOICE_NOTICE_MILLIS = 6_000L
+
+/** A soft accent rim around the orb while the microphone hears a voice, so an open but silent microphone looks different. */
+@Composable
+private fun Modifier.hearingGlow(hearsVoice: Boolean): Modifier {
+    val reduceMotion = rememberReduceMotion()
+    val glow by animateFloatAsState(
+        targetValue = if (hearsVoice) 1f else 0f,
+        animationSpec = tween(if (reduceMotion) 0 else if (hearsVoice) 120 else 450),
+        label = "hearingGlow",
+    )
+    val accent = ConduitColors.Accent
+    return drawBehind {
+        if (glow <= 0f) return@drawBehind
+        val rim = size.minDimension / 2f * LiquidOrbPresets.LISTENING.radius
+        val reach = size.minDimension / 2f * 0.98f
+        drawCircle(
+            brush = Brush.radialGradient(
+                (rim / reach) * 0.96f to Color.Transparent,
+                rim / reach to accent.copy(alpha = 0.45f * glow),
+                (1f + rim / reach) / 2f to accent.copy(alpha = 0.14f * glow),
+                1f to Color.Transparent,
+                center = center,
+                radius = reach,
+            ),
+            radius = reach,
+        )
+        drawCircle(color = accent.copy(alpha = 0.9f * glow), radius = rim * 1.005f, style = Stroke(width = rim * 0.03f))
+    }
+}
+
 /**
  * The main orb stage matching iOS `LiveVoiceCallSheet.stage`:
  * centered Siri Liquid Glass orb, status title & detail beneath it, and a reserved
@@ -826,6 +965,7 @@ internal fun VoiceCallScreen(
 @Composable
 private fun CallOrbStage(
     orbState: LiquidOrbState,
+    hearsVoice: Boolean,
     audioLevel: Float,
     animateOrb: Boolean,
     failed: Boolean,
@@ -853,7 +993,7 @@ private fun CallOrbStage(
                 animates = animateOrb,
                 failed = failed,
                 targetAlpha = targetAlpha,
-                modifier = Modifier.size(orbSize),
+                modifier = Modifier.size(orbSize).hearingGlow(hearsVoice),
             )
             Spacer(Modifier.height(18.dp))
             Text(
@@ -936,6 +1076,7 @@ private fun CallOrbStage(
 @Composable
 private fun CallTranscriptPane(
     orbState: LiquidOrbState,
+    hearsVoice: Boolean,
     failed: Boolean,
     statusTitle: String,
     statusDetail: String,
@@ -963,7 +1104,7 @@ private fun CallTranscriptPane(
                 audioLevel = 0f,
                 animates = false,
                 failed = failed,
-                modifier = Modifier.size(34.dp),
+                modifier = Modifier.size(34.dp).hearingGlow(hearsVoice),
             )
             Column(modifier = Modifier.weight(1f)) {
                 Text(

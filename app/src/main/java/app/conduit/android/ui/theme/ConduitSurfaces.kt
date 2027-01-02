@@ -668,7 +668,9 @@ fun SettingsBadgeRow(
     iconTint: Color? = null,
     showChevron: Boolean = true,
     enabled: Boolean = true,
+    statusDot: Color? = null,
     statusPill: (@Composable () -> Unit)? = null,
+    subtitleMaxLines: Int = 2,
 ) {
     val view = LocalView.current
     val reduceMotion = rememberReduceMotion()
@@ -728,10 +730,18 @@ fun SettingsBadgeRow(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
                     color = ConduitColors.TextSecondary,
-                    maxLines = 2,
+                    maxLines = subtitleMaxLines,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+        }
+        if (statusDot != null) {
+            Box(
+                modifier = Modifier
+                    .size(9.dp)
+                    .clip(CircleShape)
+                    .background(statusDot),
+            )
         }
         if (statusPill != null) {
             statusPill()
@@ -767,6 +777,7 @@ fun SettingsToggleRow(
     icon: ImageVector? = null,
     iconTint: Color? = null,
     enabled: Boolean = true,
+    subtitleMaxLines: Int = Int.MAX_VALUE,
 ) {
     val view = LocalView.current
     val resolvedTint = iconTint ?: ConduitColors.Accent
@@ -814,6 +825,8 @@ fun SettingsToggleRow(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
                     color = ConduitColors.TextSecondary,
+                    maxLines = subtitleMaxLines,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }

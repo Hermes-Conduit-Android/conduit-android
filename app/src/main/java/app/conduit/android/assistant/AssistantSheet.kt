@@ -8,7 +8,7 @@ import androidx.compose.animation.*
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.*
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.*
@@ -30,6 +30,7 @@ import androidx.compose.ui.input.nestedscroll.*
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.*
 import androidx.compose.ui.text.style.*
@@ -48,10 +49,14 @@ import app.conduit.android.ui.orbs.*
 import app.conduit.android.ui.theme.*
 import app.conduit.android.voice.*
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 
 private const val REDUCED_EXIT_MS = 120L
+private const val PAUSED_ORB_ALPHA = 0.5f
 private val SWIPE_UP_TRIGGER_DP = 56.dp
 private val SWIPE_UP_MAX_LIFT_DP = 36.dp
 
@@ -78,9 +83,11 @@ internal data class AssistantStageState(
     val draft: String = "", val sendingPrompt: Boolean = false, val speakTypedReplies: Boolean = false,
     val phoneChangeBatch: List<PhoneChangePrompt> = emptyList(), val phoneChangeWaiting: Int = 0,
     val phoneAutoAdded: PhoneAutoAdded? = null, val canOpenClock: Boolean = false,
-    val phoneChangeError: PhoneChangeFailure? = null,
+    val phoneChangeError: PhoneChangeFailure? = null, val speech: AssistantSpeech.State = AssistantSpeech.State.None,
+    val leavesBubble: Boolean = false,
 ) {
-    val isAutoMuted: Boolean get() = dictationPhase == AssistantDictationPhase.Speaking
+    val botName: String get() = headerTitle.trim().ifEmpty { "Hermes" }
+    val holdsReply: Boolean get() = speech != AssistantSpeech.State.None
     val isMicMuted: Boolean get() = isManuallyMuted || dictationPhase != AssistantDictationPhase.Listening
     private val pendingApproval: Approval? get() = chatState.approval?.takeIf { !lockScreenMode && it.status == ApprovalStatus.Pending }
     val hasMultipleConfirmations: Boolean get() = !lockScreenMode && phoneChangeBatch.isNotEmpty() && pendingApproval != null
@@ -89,9 +96,10 @@ internal data class AssistantStageState(
 
 internal data class AssistantStageActions(
     val onToggleScreenshot: () -> Unit = {}, val onToggleText: () -> Unit = {},
-    val onToggleMic: () -> Unit = {}, val onInterruptSpeech: () -> Unit = {},
-    val onOpenLiveCall: () -> Unit = {}, val onOpenInConduit: () -> Unit = {},
+    val onToggleMic: () -> Unit = {}, val onToggleSpeech: () -> Unit = {},
+    val onOpenLiveCall: (() -> Unit)? = {}, val onOpenInConduit: () -> Unit = {},
     val onModeChange: (AssistantMode) -> Unit = {}, val onClose: () -> Unit = {},
+    val onMinimise: (() -> Unit)? = null,
     val onDraftChange: (String) -> Unit = {}, val onToggleSpeakTyped: () -> Unit = {},
     val onSubmitTyped: () -> Unit = {}, val onStopChat: () -> Unit = {},
     val onAnswerPhoneChange: (List<PhoneChangePrompt>, Boolean) -> Unit = { _, _ -> }, val onUndoAutoAdded: () -> Unit = {},
@@ -105,27 +113,37 @@ internal fun AssistantOverlay(activity: AssistantActivity) {
     val gen = activity.launchGeneration; val gate = activity.gate
     var visible by remember(gen) { mutableStateOf(false) }
     var dismissing by remember(gen) { mutableStateOf(false) }
-    fun requestDismiss() { if (!dismissing) { dismissing = true; visible = false; activity.stopVoiceForDismiss() } }
+    var minimising by remember(gen) { mutableStateOf(false) }
+    // Not local functions: references to those count as equal across launches, so the buttons would keep the last launch's state.
+    val requestDismiss: () -> Unit = { if (!dismissing) { dismissing = true; visible = false; activity.stopVoiceForDismiss() } }
+    val requestMinimise: () -> Unit = { if (!dismissing) { minimising = true; dismissing = true; visible = false; activity.beginMinimise() } }
+    fun finishDismiss() { if (minimising) activity.minimise() else activity.closeOverlay() }
 
-    LaunchedEffect(gen, gate != AssistantGate.Checking) { if (gate != AssistantGate.Checking && !dismissing) visible = true }
+    LaunchedEffect(gen, gate != AssistantGate.Checking) { if (!activity.startingInBubble && gate != AssistantGate.Checking && !dismissing) visible = true }
     LaunchedEffect(dismissing, gen) {
         if (!dismissing) return@LaunchedEffect
         delay(if (reduceMotion) REDUCED_EXIT_MS else ConduitMotion.PROFILE_FADE_OUT_MS.toLong())
-        activity.closeOverlay()
+        finishDismiss()
     }
-    BackHandler { if (dismissing) activity.closeOverlay() else requestDismiss() }
+    BackHandler { if (dismissing) finishDismiss() else requestDismiss() }
     if (gate == AssistantGate.Checking) { Box(Modifier.fillMaxSize()); return }
+    val chat = activity.session?.chat
+    val hasMessages by remember(chat) { chat?.state?.map { it.messages.isNotEmpty() }?.distinctUntilChanged() ?: flowOf(false) }.collectAsStateWithLifecycle(false)
+    val canMinimize = activity.bubbleAllowed && !activity.lockScreenMode && gate == AssistantGate.Ready
+    val leavesBubble = canMinimize && hasMessages
 
     AssistantScaffold(
-        visible, reduceMotion, ::requestDismiss,
+        visible, reduceMotion, if (leavesBubble) requestMinimise else requestDismiss,
+        closeLabel = if (leavesBubble) tr("Minimize assistant") else tr("Close assistant"),
         onSwipeUp = if (gate == AssistantGate.Ready) activity::openInConduit else null,
         triggerGeneration = gen, emphasizeTrigger = gate == AssistantGate.Ready,
+        shrinksTo = if (minimising && canMinimize && !reduceMotion) activity.assistantPrefs.run { TransformOrigin(if (bubbleOnLeft) 0f else 1f, bubbleHeight * 0.9f) } else null,
     ) {
         Crossfade(targetState = gate, animationSpec = ConduitMotion.settleSpec(reduceMotion), label = "assistantStage") { g ->
             when (g) {
-                AssistantGate.SignedOut -> AssistantGateBody(tr("Conduit isn't signed in"), tr("Sign in to Conduit to use the assistant."), tr("Open Conduit"), activity::openInConduit, ::requestDismiss)
-                AssistantGate.Locked -> AssistantGateBody(tr("Unlock Conduit"), tr("Unlock with biometrics to use the assistant."), tr("Unlock Conduit"), activity::unlock, ::requestDismiss, enabled = !activity.unlocking)
-                AssistantGate.Ready -> AssistantReadyContent(activity, reduceMotion, ::requestDismiss)
+                AssistantGate.SignedOut -> AssistantGateBody(tr("Conduit isn't signed in"), tr("Sign in to Conduit to use the assistant."), tr("Open Conduit"), activity::openInConduit, requestDismiss)
+                AssistantGate.Locked -> AssistantGateBody(tr("Unlock Conduit"), tr("Unlock with biometrics to use the assistant."), tr("Unlock Conduit"), activity::unlock, requestDismiss, enabled = !activity.unlocking)
+                AssistantGate.Ready -> AssistantReadyContent(activity, reduceMotion, canMinimize, requestDismiss, requestMinimise)
                 AssistantGate.Checking -> Unit
             }
         }
@@ -163,7 +181,7 @@ internal fun AssistantGateBody(title: String, message: String, actionLabel: Stri
 }
 
 @Composable
-private fun AssistantReadyContent(activity: AssistantActivity, reduceMotion: Boolean, onClose: () -> Unit) {
+private fun AssistantReadyContent(activity: AssistantActivity, reduceMotion: Boolean, leavesBubble: Boolean, onClose: () -> Unit, onMinimise: () -> Unit) {
     val context = LocalContext.current
     val app = context.applicationContext as? ConduitApp ?: return
     val session = activity.session ?: run {
@@ -186,7 +204,7 @@ private fun AssistantReadyContent(activity: AssistantActivity, reduceMotion: Boo
     val phonePrompts by phoneController.prompts.collectAsStateWithLifecycle()
     val phoneAutoAdded by phoneController.autoAdded.collectAsStateWithLifecycle()
     val phoneChangeError by phoneController.changeError.collectAsStateWithLifecycle()
-    val onBoundDashboard = phoneUi.preferences.destination?.dashboardId?.let { it == phoneUi.destination?.dashboardId } == true
+    val onBoundDashboard = session.far == null && phoneUi.preferences.destination?.dashboardId?.let { it == phoneUi.destination?.dashboardId } == true
     val phoneBatch = if (onBoundDashboard) PhoneChangeWording.batchablePrompts(phonePrompts) else emptyList()
     val visiblePhoneBatch = if (lock) emptyList() else phoneBatch
     val visibleAutoAdded = if (onBoundDashboard && !lock) phoneAutoAdded else null
@@ -243,8 +261,18 @@ private fun AssistantReadyContent(activity: AssistantActivity, reduceMotion: Boo
             },
         )
     })
-    val latestBusyChat = rememberUpdatedState<(String) -> Unit>({ text -> chat.queue(text, spoken = true) })
-    var mode by remember(chat, lock) { mutableStateOf(if (!lock && prefs.startWith == AssistantStart.Keyboard) AssistantMode.Keyboard else AssistantMode.Voice) }
+    // One owner for both modes, so opening or closing the keyboard never cuts a reply off.
+    val speech = remember(chat) { session.speech ?: AssistantSpeech(ReplySpeaker(context) { session.far?.voice ?: app.voiceBackend }.forAssistant()) }
+    DisposableEffect(speech) {
+        activity.activeSpeech = speech
+        speech.onChange = activity::syncReply
+        onDispose {
+            if (activity.activeSpeech === speech) activity.activeSpeech = null
+            speech.shutdown()
+        }
+    }
+    val latestBusyChat = rememberUpdatedState<(String) -> Unit>({ text -> speech.stop(); activity.queuePrompt(text, spoken = true) })
+    var mode by remember(chat, lock, activity.startingInBubble) { mutableStateOf(if (!lock && !activity.startsWithVoice) AssistantMode.Keyboard else AssistantMode.Voice) }
     val store = activity.contextStore
     val snapshot = rememberAssistantContextSnapshot(store, activity.token)
     var systemAccess by remember { mutableStateOf(AssistantRole.systemScreenAccess(context)) }
@@ -282,21 +310,35 @@ private fun AssistantReadyContent(activity: AssistantActivity, reduceMotion: Boo
     val voicePort = remember(activity, chat) {
         object : VoiceChatPort {
             override val updates = chat.state.map { it.messages to it.busy }
-            override fun send(text: String) = activity.sendPrompt(text, latestUseText.value, latestUseShot.value, clearContext, spoken = true) { dictationRef?.onSendFailed() }
+            override val waitsForUser = combine(chat.state, phoneController.prompts) { now, cards -> now.needsUser || session.far == null && cards.isNotEmpty() }
+            override suspend fun awaitOpen() { chat.awaitOpen() }
+            override fun send(text: String) = activity.sendPrompt(text, latestUseText.value, latestUseShot.value, { speech.stop(); clearContext() }, spoken = true) { dictationRef?.onSendFailed() }
             override fun stop() = chat.stop()
         }
     }
-    val controller = remember(chat, mode) {
-        if (mode == AssistantMode.Voice) {
-            AssistantDictationController.create(
-                context, app.voicePrefs, { app.voiceBackend }, voicePort,
-                { DictationCustomWords.load(context) }, { app.readAloud.stop() },
-                onConfirmationWords = { key, raw -> latestConfirm.value(key, raw) },
-                onBusyChatWords = { text -> latestBusyChat.value(text) },
-            )
-        } else null
+    val turn = remember(chat) {
+        AssistantTurn(voicePort) { text ->
+            app.readAloud.stop()
+            speech.speak(text, app.voicePrefs.speaksWithHermes, app.voicePrefs.readAloudSpeed.rate, isWhole = false)
+        }
     }
-    dictationRef = controller
+    DisposableEffect(turn) {
+        activity.activeTurn = turn
+        turn.onChange = activity::syncReply
+        onDispose { turn.end(); if (activity.activeTurn === turn) activity.activeTurn = null }
+    }
+    DisposableEffect(turn, mode) { onDispose { if (!turn.isReading) turn.end() } }
+    val dictation = remember(chat, mode) {
+        AssistantDictationController.create(
+            context, app.voicePrefs, { session.far?.voice ?: app.voiceBackend }, voicePort, speech, turn,
+            { DictationCustomWords.load(context) },
+            onConfirmationWords = { key, raw -> latestConfirm.value(key, raw) },
+            onBusyChatWords = { text -> latestBusyChat.value(text) },
+        )
+    }
+    // Left in the keyboard view, only the bubble uses it.
+    val controller = dictation.takeIf { mode == AssistantMode.Voice && !activity.startingInBubble }
+    dictationRef = dictation
     LaunchedEffect(controller, confirmationKey) { controller?.setConfirmationKey(confirmationKey) }
 
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -306,69 +348,42 @@ private fun AssistantReadyContent(activity: AssistantActivity, reduceMotion: Boo
     }
     val requestMicPermission = { permissionLauncher.launch(Manifest.permission.RECORD_AUDIO) }
     LaunchedEffect(controller) { if (controller != null && !hasMicPermission) requestMicPermission() }
+    // Wake listening stays off for the voice loop, and for a reply that carries on under the keyboard.
+    val holdsAudio = (controller != null && hasMicPermission) || speech.isHeld
+    LifecycleStartEffect(holdsAudio) {
+        activity.setVoiceActive(holdsAudio)
+        onStopOrDispose { activity.setVoiceActive(false) }
+    }
     LifecycleStartEffect(controller, hasMicPermission) {
-        val ctrl = controller
-        if (ctrl != null && hasMicPermission) {
-            activity.activeDictation = ctrl
-            activity.setVoiceActive(true)
-            ctrl.start()
-        }
-        onStopOrDispose {
-            if (ctrl != null && activity.activeDictation === ctrl) {
-                activity.activeDictation = null
-                activity.setVoiceActive(false)
-            }
-            ctrl?.close()
+        if (controller?.isAway == true) controller.comeBack(listens = activity.startsWithVoice)
+        else if (hasMicPermission) controller?.start()
+        // The activity ends the loop if there is no reply to keep.
+        onStopOrDispose { controller?.leave() }
+    }
+    SideEffect { activity.activeDictation = controller }
+    DisposableEffect(dictation) {
+        activity.follow(dictation)
+        onDispose {
+            if (activity.activeDictation === dictation) activity.activeDictation = null
+            if (activity.bubbleDictation === dictation) activity.bubbleDictation = null
+            dictation.release()
         }
     }
-    DisposableEffect(controller) {
-        onDispose {
-            if (activity.activeDictation === controller) {
-                activity.activeDictation = null
-                activity.setVoiceActive(false)
-            }
-            controller?.release()
-        }
+
+    if (activity.startingInBubble) {
+        // Install the tap-to-talk controller before moving the transparent activity behind the other apps.
+        LaunchedEffect(chat) { activity.beginMinimise(); activity.minimise() }
+        return
     }
 
     var draft by rememberSaveable(chat) { mutableStateOf("") }
     var draftConfirmationKey by remember(chat) { mutableStateOf<Any?>(null) }
     var speakTyped by remember { mutableStateOf(prefs.speakTypedReplies) }
-    val typedSpeaker = remember(chat, app, mode) { if (mode == AssistantMode.Keyboard) ReplySpeaker(context) { app.voiceBackend } else null }
-    var typedReply by remember(typedSpeaker) { mutableStateOf<Pair<String, String>?>(null) }
-    var typedDetached by remember(typedSpeaker) { mutableStateOf(false) }
-    DisposableEffect(typedSpeaker) {
-        val handoff: (((String, String, ReplySpeaker) -> Boolean) -> Boolean)? = typedSpeaker?.let { sp ->
-            { adopt ->
-                val current = typedReply
-                if (typedDetached || current == null || !adopt(current.first, current.second, sp)) false
-                else { typedDetached = true; typedReply = null; true }
-            }
+    // Opened again with nothing being said, it starts the way it is set to.
+    LaunchedEffect(activity.returns) {
+        if (!lock && !speech.isHeld && !turn.isWaiting && !state.busy && (draft.isBlank() || activity.byWakePhrase) && (hasMicPermission || !activity.startsWithVoice)) {
+            mode = if (!activity.startsWithVoice) AssistantMode.Keyboard else AssistantMode.Voice
         }
-        activity.activeTypedSpeech = handoff
-        onDispose {
-            if (activity.activeTypedSpeech === handoff) activity.activeTypedSpeech = null
-            if (!typedDetached) typedSpeaker?.shutdown()
-        }
-    }
-    val lastAssistant = state.messages.lastOrNull { it.role == MessageRole.Assistant && it.clarify == null && it.text.isNotBlank() }
-    var priorReplyId by remember(chat, mode) { mutableStateOf<String?>(null) }
-    LaunchedEffect(typedSpeaker, lastAssistant?.id, state.busy, state.streaming, speakTyped) {
-        val speaker = typedSpeaker ?: return@LaunchedEffect
-        if (!speakTyped || typedDetached) {
-            priorReplyId = null
-            return@LaunchedEffect
-        }
-        val marker = priorReplyId ?: return@LaunchedEffect
-        val message = lastAssistant ?: return@LaunchedEffect
-        if (state.busy || state.streaming || message.id == marker) return@LaunchedEffect
-        priorReplyId = null
-        app.readAloud.stop()
-        val current = message.id to message.text
-        typedReply = current
-        speaker.speak(text = message.text, useHermes = app.voicePrefs.speaksWithHermes, rate = app.voicePrefs.readAloudSpeed.rate, onEnd = {
-            if (!typedDetached && typedReply === current) typedReply = null
-        })
     }
 
     val headerTitle = profileDisplayName(session.profile, rosterByName)
@@ -388,7 +403,7 @@ private fun AssistantReadyContent(activity: AssistantActivity, reduceMotion: Boo
             0f, controller?.liveTranscript.orEmpty(), controller?.pendingUserText.orEmpty(),
             app.voicePrefs.animateCallOrb, reduceMotion, canShot, canText, attachShot, attachText, blocked,
             waitingForContext, draft, activity.sendingPrompt, speakTyped,
-            phoneBatch, if (phoneBatch.isNotEmpty()) phonePrompts.size else 0, visibleAutoAdded, canOpenClock, visibleChangeError,
+            phoneBatch, if (phoneBatch.isNotEmpty()) phonePrompts.size else 0, visibleAutoAdded, canOpenClock, visibleChangeError, speech.state, leavesBubble,
         ),
         AssistantStageActions(
             onToggleScreenshot = {
@@ -400,11 +415,12 @@ private fun AssistantReadyContent(activity: AssistantActivity, reduceMotion: Boo
                 if (attachText) activity.token?.let { store?.extendSession(it) }
             },
             onToggleMic = { if (!hasMicPermission) requestMicPermission() else controller?.toggleMic() },
-            onInterruptSpeech = { controller?.interruptSpeech() },
-            onOpenLiveCall = activity::openLiveCallInConduit,
+            onToggleSpeech = { controller?.toggleSpeech() ?: speech.togglePause() },
+            onOpenLiveCall = if (session.far == null) activity::openLiveCallInConduit else null,
             onOpenInConduit = activity::openInConduit,
             onModeChange = { mode = it },
             onClose = onClose,
+            onMinimise = onMinimise.takeIf { !lock && (speech.isHeld || turn.isWaiting || leavesBubble) },
             onDraftChange = {
                 draftConfirmationKey = nextDraftConfirmationKey(draft, it, draftConfirmationKey, confirmationKey)
                 draft = it
@@ -412,7 +428,7 @@ private fun AssistantReadyContent(activity: AssistantActivity, reduceMotion: Boo
             onToggleSpeakTyped = {
                 speakTyped = !speakTyped
                 prefs.speakTypedReplies = speakTyped
-                if (!speakTyped) { typedReply = null; if (!typedDetached) typedSpeaker?.stop() }
+                if (!speakTyped) { turn.end(); speech.stop() }
             },
             onSubmitTyped = {
                 val q = draft.trim()
@@ -431,18 +447,23 @@ private fun AssistantReadyContent(activity: AssistantActivity, reduceMotion: Boo
                     }
                     state.busy -> if (!useText && !useShot && q.isNotEmpty()) {
                         staleApprovalNotice = null
-                        chat.queue(q)
+                        speech.stop()
+                        activity.queuePrompt(q)
                         draft = ""
                         draftConfirmationKey = null
                     }
                     q.isNotEmpty() || useText || useShot -> {
                         staleApprovalNotice = null
-                        priorReplyId = lastAssistant?.id ?: ""
-                        activity.sendPrompt(q, useText, useShot, onSent = { draft = ""; draftConfirmationKey = null; clearContext() })
+                        // Quiet at Send, but still held until the words go: a screenshot can fail to upload.
+                        speech.pause()
+                        val send = { activity.sendPrompt(q, useText, useShot, onSent = { speech.stop(); draft = ""; draftConfirmationKey = null; clearContext() }) { turn.end() } }
+                        if (!speakTyped) send()
+                        else turn.start(send)
                     }
                 }
             },
-            onStopChat = chat::stop,
+            // The turn first: Hermes can still send words before it stops, and they would be read out.
+            onStopChat = { activity.stopReply(); chat.stop() },
             onAnswerPhoneChange = { batch, ok -> if (!lock && batch.isNotEmpty()) { staleApprovalNotice = null; phoneController.answerChanges(batch, ok) } },
             onUndoAutoAdded = { visibleAutoAdded?.let { phoneController.undoAutoAdded(it) } },
             onDismissAutoAdded = { visibleAutoAdded?.let { phoneController.dismissAutoAdded(it) } },
@@ -475,8 +496,7 @@ internal fun AssistantReadyStage(
     val context = LocalContext.current; val view = LocalView.current
     val motion = LocalAssistantTriggerMotion.current; val reduce = state.reduceMotion
     val needsAttention = (state.lockScreenMode && (state.chatState.approval?.status == ApprovalStatus.Pending || state.phoneChangeBatch.isNotEmpty())) ||
-        state.chatState.clarifies.any { it.needsAnswer } || state.chatState.inputPrompts.any { it.isAnswerable } ||
-        state.chatState.connections.any { it.needsUser }
+        state.chatState.needsAnswer
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(ConduitSpacing.SM)) {
         ClampedFontScale(maxFontScale = 1.35f) {
@@ -487,10 +507,16 @@ internal fun AssistantReadyStage(
                     Text(state.headerTitle, style = MaterialTheme.typography.titleSmall, color = ConduitColors.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (state.lockScreenMode) Text(tr("Lock screen · voice only"), style = MaterialTheme.typography.labelSmall, color = ConduitColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
+                // Close stays last, at the edge, whichever others show, and clear of Minimize, which keeps the reply.
+                val slot = Modifier.minimumInteractiveComponentSize()
                 if (!state.lockScreenMode && state.mode == AssistantMode.Voice) {
-                    ConduitCircleButton(Icons.Rounded.Keyboard, tr("Keyboard"), { Haptics.tap(view); actions.onModeChange(AssistantMode.Keyboard) }, iconSize = 18.dp, tint = ConduitColors.TextSecondary)
+                    ConduitCircleButton(Icons.Rounded.Keyboard, tr("Keyboard"), { Haptics.tap(view); actions.onModeChange(AssistantMode.Keyboard) }, Modifier.padding(end = ConduitSpacing.SM).then(slot), iconSize = 18.dp, tint = ConduitColors.TextSecondary)
                 }
-                ConduitCircleButton(ConduitIcons.Xmark, tr("Close"), actions.onClose, iconSize = 18.dp, tint = ConduitColors.TextSecondary)
+                actions.onMinimise?.let {
+                    val icon = if (state.leavesBubble) Icons.Rounded.BubbleChart else Icons.Rounded.KeyboardArrowDown
+                    ConduitCircleButton(icon, if (state.leavesBubble) tr("Minimize to bubble") else tr("Minimize"), { Haptics.tap(view); it() }, slot, iconSize = 18.dp, tint = ConduitColors.TextSecondary)
+                }
+                ConduitCircleButton(ConduitIcons.Xmark, tr("Close"), actions.onClose, slot, iconSize = 18.dp, tint = ConduitColors.TextSecondary)
             }
         }
         val middleScroll = rememberScrollState()
@@ -542,7 +568,7 @@ internal fun AssistantReadyStage(
                     if (state.mode == AssistantMode.Keyboard) AssistantChip(tr("Speak replies"), if (state.speakTypedReplies) Icons.AutoMirrored.Outlined.VolumeUp else Icons.AutoMirrored.Outlined.VolumeOff, state.speakTypedReplies, reduce, actions.onToggleSpeakTyped)
                 }
             }
-            if (needsAttention) SettingsNoticeBanner(tr("Hermes is waiting for your approval or input."), trailing = { ConduitAccentButton(tr("Open in Conduit"), actions.onOpenInConduit, Modifier.heightIn(min = 44.dp), style = AccentButtonStyle.TONAL) })
+            if (needsAttention) SettingsNoticeBanner(VoiceStatusCopy.named("Hermes is waiting for your approval or input.", state.botName), trailing = { ConduitAccentButton(tr("Open in Conduit"), actions.onOpenInConduit, Modifier.heightIn(min = 44.dp), style = AccentButtonStyle.TONAL) })
             state.errorMessage?.let { SettingsNoticeBanner(message = it, isError = true) }
             state.chatState.error?.let { SettingsNoticeBanner(message = it, isError = true) }
             if (state.permissionDenied) SettingsNoticeBanner(message = tr("Allow Microphone for Conduit to use voice."))
@@ -578,6 +604,9 @@ internal fun AssistantReadyStage(
 internal fun AssistantScaffold(
     visible: Boolean, reduceMotion: Boolean, onClose: () -> Unit,
     onSwipeUp: (() -> Unit)? = null, triggerGeneration: Int = 0, emphasizeTrigger: Boolean = true,
+    closeLabel: String = tr("Close assistant"),
+    /** About where the bubble will be, for the overlay to shrink towards as it fades. */
+    shrinksTo: TransformOrigin? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val isDark = AppearanceSettings.isDark; val view = LocalView.current; val density = LocalDensity.current
@@ -607,8 +636,10 @@ internal fun AssistantScaffold(
     } else Modifier
 
     CompositionLocalProvider(LocalAssistantTriggerMotion provides motion) {
-        Box(Modifier.fillMaxSize()) {
-            Box(Modifier.matchParentSize().then(swipeMod).clickable(remember { MutableInteractionSource() }, null, enabled = visible, role = Role.Button, onClickLabel = tr("Close assistant"), onClick = onClose))
+        Box(Modifier.fillMaxSize().graphicsLayer {
+            if (shrinksTo != null) { transformOrigin = shrinksTo; scaleX = 0.1f + 0.9f * motion.fadeAlpha; scaleY = scaleX }
+        }) {
+            Box(Modifier.matchParentSize().then(swipeMod).clickable(remember { MutableInteractionSource() }, null, enabled = visible, role = Role.Button, onClickLabel = closeLabel, onClick = onClose))
             Box(
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                     .graphicsLayer { alpha = motion.fadeAlpha.coerceIn(0f, 1f); if (!reduceMotion) translationY = (1f - motion.riseProgress) * 28.dp.toPx() + dragLiftPx }
@@ -717,20 +748,26 @@ private fun DictationOrbDock(state: AssistantStageState, actions: AssistantStage
     val phase = state.dictationPhase
     val listeningLive = phase == AssistantDictationPhase.Listening && !state.isManuallyMuted
     val warmingUp = listeningLive && !state.isListeningReady
+    val capturing = phase == AssistantDictationPhase.Listening || phase == AssistantDictationPhase.Transcribing
+    val paused = state.speech == AssistantSpeech.State.Paused
+    // A held reply either has the floor, playing or paused with the mic off, or waits while the person talks.
+    val atReply = state.holdsReply && !capturing && phase != AssistantDictationPhase.Thinking
+    val talking = state.holdsReply && capturing
     LaunchedEffect(listeningLive && state.isListeningReady) { if (listeningLive && state.isListeningReady) Haptics.selection(view) }
 
     val (orbState, orbOpacity, statusText) = when {
         state.permissionDenied -> Triple(LiquidOrbState.IDLE, 0.72f, tr("Allow Microphone for Conduit to use voice."))
         phase is AssistantDictationPhase.Failed -> Triple(LiquidOrbState.IDLE, 0.90f, tr(phase.detail))
-        phase == AssistantDictationPhase.Speaking -> Triple(LiquidOrbState.SPEAKING, 1.0f, tr("Hermes is speaking · Mic muted"))
+        atReply -> Triple(speechOrb(state.speech), speechOrbAlpha(state.speech), speechStatus(state.speech))
         phase == AssistantDictationPhase.Thinking && state.isManuallyMuted -> Triple(LiquidOrbState.IDLE, 0.72f, tr("Thinking · Mic muted"))
-        phase == AssistantDictationPhase.Thinking -> Triple(LiquidOrbState.LISTENING, 0.86f, tr("Hermes is thinking"))
+        phase == AssistantDictationPhase.Thinking -> Triple(LiquidOrbState.LISTENING, 0.86f, VoiceStatusCopy.named("Hermes is thinking", state.botName))
         phase == AssistantDictationPhase.Transcribing -> Triple(LiquidOrbState.LISTENING, 0.86f, tr("Transcribing"))
         warmingUp -> Triple(LiquidOrbState.LISTENING, 0.65f, tr("Starting microphone…"))
         listeningLive -> Triple(
             LiquidOrbState.LISTENING,
             1.0f,
             when {
+                state.holdsReply -> tr("Listening · Tap to resume reply")
                 state.hasMultipleConfirmations -> tr("Listening · Tap a card to confirm")
                 state.hasPendingConfirmation -> tr("Listening · Say yes or no")
                 else -> tr("Listening")
@@ -742,15 +779,16 @@ private fun DictationOrbDock(state: AssistantStageState, actions: AssistantStage
     val (micIcon, micLabel, micDesc) = when {
         state.permissionDenied -> Triple(ConduitIcons.Refresh, tr("Try again"), tr("Try again"))
         phase is AssistantDictationPhase.Failed -> Triple(ConduitIcons.Refresh, tr("Try again"), tr("Try again"))
+        atReply -> Triple(Icons.Outlined.Mic, tr("Talk"), tr("Talk"))
+        talking -> Triple(Icons.Outlined.Mic, tr("Listening"), tr("Stop listening"))
         phase == AssistantDictationPhase.Transcribing -> Triple(ConduitIcons.Waveform, tr("Unmute"), tr("Unmute microphone"))
-        state.isAutoMuted -> Triple(Icons.Outlined.MicOff, tr("Muted"), tr("Unmute microphone"))
         state.isMicMuted -> Triple(Icons.Outlined.MicOff, tr("Unmute"), tr("Unmute microphone"))
         else -> Triple(Icons.Outlined.Mic, tr("Mute"), tr("Mute microphone"))
     }
     val (micFill, micBorder, micTint) = when {
+        atReply -> Triple(ConduitColors.CardFill, ConduitColors.CardStroke, ConduitColors.TextPrimary)
         state.isManuallyMuted -> Triple(ConduitColors.Destructive.copy(0.18f), ConduitColors.Destructive.copy(0.45f), ConduitColors.Destructive)
-        listeningLive -> Triple(ConduitColors.Aura.copy(0.20f), ConduitColors.Aura.copy(0.48f), ConduitColors.TextPrimary)
-        state.isAutoMuted -> Triple(ConduitColors.CardFill, ConduitColors.CardStroke, ConduitColors.TextSecondary)
+        listeningLive || talking -> Triple(ConduitColors.Aura.copy(0.20f), ConduitColors.Aura.copy(0.48f), ConduitColors.TextPrimary)
         else -> Triple(ConduitColors.CardFill, ConduitColors.CardStroke, ConduitColors.TextPrimary)
     }
 
@@ -759,34 +797,87 @@ private fun DictationOrbDock(state: AssistantStageState, actions: AssistantStage
             Row(Modifier.fillMaxWidth().padding(horizontal = ConduitSpacing.SM), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                 OrbSideButton(micIcon, micLabel, micDesc, micFill, micBorder, micTint, state.reduceMotion, Modifier.triggerSide(motion, state.reduceMotion, rtlSign)) { Haptics.selection(view); actions.onToggleMic() }
                 Box(Modifier.size(96.dp).drawBehind { drawAssistantOrbWake(aura, accent, accentSoft, isDark, AssistantTriggerFrame.evaluate(motion.triggerProgress, state.reduceMotion)) }, contentAlignment = Alignment.Center) {
-                    val interruptMod = if (phase == AssistantDictationPhase.Speaking) {
-                        Modifier.clip(CircleShape).pressableButton(state.reduceMotion) { Haptics.tap(view); actions.onInterruptSpeech() }.semantics { contentDescription = tr("Interrupt") }
-                    } else Modifier
+                    val speechMod = if (atReply || talking) Modifier.speechToggle(paused, state.reduceMotion, actions.onToggleSpeech) else Modifier
                     Box(
                         Modifier.fillMaxSize().graphicsLayer {
                             val f = AssistantTriggerFrame.evaluate(motion.triggerProgress, state.reduceMotion)
                             val s = if (state.reduceMotion) 1f else motion.orbScale
                             scaleX = s; scaleY = s; alpha = f.reveal; translationY = f.liftFraction * 14.dp.toPx()
-                        }.then(interruptMod),
+                        }.then(speechMod),
                         contentAlignment = Alignment.Center,
                     ) {
-                        AssistantLiquidOrb(orbState, phase, listeningLive && state.isListeningReady, state.animateOrb, orbOpacity, micLevelProvider)
+                        AssistantLiquidOrb(orbState, state.animateOrb && !(atReply && paused), phase is AssistantDictationPhase.Failed, orbOpacity) {
+                            if (atReply) speechLevel(state.speech) else if (listeningLive && state.isListeningReady) micLevelProvider() else 0f
+                        }
+                        if (atReply && paused) PausedMark(40.dp)
                     }
                 }
-                OrbSideButton(Icons.Rounded.GraphicEq, tr("Live"), tr("Open live call in Conduit"), ConduitColors.Accent.copy(0.16f), ConduitColors.Accent.copy(0.44f), ConduitColors.Accent, state.reduceMotion, Modifier.triggerSide(motion, state.reduceMotion, -rtlSign)) { Haptics.tap(view); actions.onOpenLiveCall() }
+                if (actions.onOpenLiveCall != null) OrbSideButton(Icons.Rounded.GraphicEq, tr("Live"), tr("Open live call in Conduit"), ConduitColors.Accent.copy(0.16f), ConduitColors.Accent.copy(0.44f), ConduitColors.Accent, state.reduceMotion, Modifier.triggerSide(motion, state.reduceMotion, -rtlSign)) { Haptics.tap(view); actions.onOpenLiveCall() }
             }
         }
-        AnimatedContent(statusText, transitionSpec = { (fadeIn(ConduitMotion.settleSpec(state.reduceMotion)) togetherWith fadeOut(ConduitMotion.profileFadeOutSpec(state.reduceMotion))).using(null) }, label = "assistantDictationStatus") { label ->
-            Text(label, style = MaterialTheme.typography.labelLarge, color = if (phase is AssistantDictationPhase.Failed) ConduitColors.Destructive else ConduitColors.TextSecondary, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
+        AssistantStatusText(statusText, if (phase is AssistantDictationPhase.Failed) ConduitColors.Destructive else ConduitColors.TextSecondary, announce = atReply && paused, state.reduceMotion)
         SwipeUpConduitHint(state.reduceMotion, actions.onOpenInConduit)
     }
 }
 
+/** Reads the mic level in its own scope, so each tick redraws only the orb. */
 @Composable
-private fun AssistantLiquidOrb(orbState: LiquidOrbState, phase: AssistantDictationPhase, liveMic: Boolean, animateOrb: Boolean, orbOpacity: Float, micLevelProvider: () -> Float) {
-    val level = if (phase == AssistantDictationPhase.Speaking) 0.58f else if (liveMic) micLevelProvider() else 0f
-    LiquidOrb(orbState, Modifier.fillMaxSize(), level, animateOrb, phase is AssistantDictationPhase.Failed, orbOpacity)
+private fun AssistantLiquidOrb(orbState: LiquidOrbState, animates: Boolean, failed: Boolean, opacity: Float, level: () -> Float) =
+    LiquidOrb(orbState, Modifier.fillMaxSize(), level(), animates, failed, opacity)
+
+/** The status line. [announce] has TalkBack read it out: only for Paused, as anything else would talk over Hermes or into the mic. */
+@Composable
+private fun AssistantStatusText(text: String, color: Color, announce: Boolean, reduceMotion: Boolean, modifier: Modifier = Modifier) =
+    Box(modifier.clearAndSetSemantics { this.text = AnnotatedString(text); if (announce) liveRegion = LiveRegionMode.Polite }) {
+        AnimatedContent(text, transitionSpec = { (fadeIn(ConduitMotion.settleSpec(reduceMotion)) togetherWith fadeOut(ConduitMotion.profileFadeOutSpec(reduceMotion))).using(null) }, label = "assistantStatus") { label ->
+            Text(label, style = MaterialTheme.typography.labelLarge, color = color, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+    }
+
+/** Before a reply's first sound. Not just "Preparing…", which could be the bot still thinking. */
+internal const val PREPARING_TO_SPEAK = "Preparing to speak…"
+
+private fun speechStatus(speech: AssistantSpeech.State) = when (speech) {
+    AssistantSpeech.State.Preparing -> tr(PREPARING_TO_SPEAK)
+    AssistantSpeech.State.Paused -> tr("Paused · Tap to resume")
+    else -> tr("Speaking · Tap to pause")
+}
+private fun speechLevel(speech: AssistantSpeech.State) = if (speech == AssistantSpeech.State.Playing) 0.58f else 0f
+/** Until sound starts the orb stays as it was while thinking: the speaking one moves as if there were a voice. */
+private fun speechOrb(speech: AssistantSpeech.State) = if (speech == AssistantSpeech.State.Preparing) LiquidOrbState.LISTENING else LiquidOrbState.SPEAKING
+private fun speechOrbAlpha(speech: AssistantSpeech.State) = when (speech) {
+    AssistantSpeech.State.Preparing -> 0.86f
+    AssistantSpeech.State.Paused -> PAUSED_ORB_ALPHA
+    else -> 1f
+}
+
+@Composable
+private fun Modifier.speechToggle(paused: Boolean, reduceMotion: Boolean, onToggle: () -> Unit): Modifier {
+    val view = LocalView.current
+    return clip(CircleShape).pressableButton(reduceMotion) { Haptics.tap(view); onToggle() }
+        .semantics { contentDescription = if (paused) tr("Resume reading response") else tr("Pause reading response") }
+}
+
+@Composable
+private fun PausedMark(size: Dp) = Icon(Icons.Rounded.PlayArrow, null, tint = ConduitColors.TextPrimary, modifier = Modifier.size(size))
+
+/** Pause and resume above the keyboard composer while a reply is held. */
+@Composable
+private fun AssistantSpeechRow(state: AssistantStageState, onToggle: () -> Unit) {
+    val paused = state.speech == AssistantSpeech.State.Paused
+    val view = LocalView.current
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(ConduitSpacing.SM)) {
+        Box(Modifier.size(48.dp).speechToggle(paused, state.reduceMotion, onToggle), contentAlignment = Alignment.Center) {
+            LiquidOrb(speechOrb(state.speech), Modifier.size(40.dp), speechLevel(state.speech), state.animateOrb && !paused, targetAlpha = speechOrbAlpha(state.speech))
+            if (paused) PausedMark(22.dp)
+        }
+        // The words say "tap", so they take one too; the orb is the button TalkBack finds.
+        val latestToggle by rememberUpdatedState(onToggle)
+        AssistantStatusText(
+            speechStatus(state.speech), ConduitColors.TextSecondary, announce = paused, state.reduceMotion,
+            Modifier.pointerInput(Unit) { detectTapGestures { Haptics.tap(view); latestToggle() } }.padding(vertical = ConduitSpacing.MD),
+        )
+    }
 }
 
 @Composable
@@ -835,6 +926,7 @@ private fun AssistantKeyboardComposer(state: AssistantStageState, actions: Assis
     val shape = RoundedCornerShape(ConduitRadius.Composer)
 
     Column(Modifier.fillMaxWidth().triggerChrome(motion, state.reduceMotion, 16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(ConduitSpacing.XS)) {
+        if (state.holdsReply) AssistantSpeechRow(state, actions.onToggleSpeech)
         Row(Modifier.fillMaxWidth().clip(shape).background(ConduitColors.ComposerSurface, shape).border(1.dp, ConduitColors.ComposerStroke, shape).padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             ComposerButton(Icons.Outlined.Mic, 19.dp, ConduitColors.CardFill, ConduitColors.TextSecondary, tr("Voice"), state.reduceMotion) { Haptics.tap(view); actions.onModeChange(AssistantMode.Voice) }
             Box(Modifier.weight(1f).padding(horizontal = 6.dp, vertical = 8.dp)) {

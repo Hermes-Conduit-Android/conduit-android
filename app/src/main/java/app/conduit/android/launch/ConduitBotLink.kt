@@ -9,7 +9,7 @@ import java.net.URI
  * Scheme and host match case-insensitively, the profile is the path without its leading `/`
  * (no inner `/`), and it must be a plain token (`[A-Za-z0-9_.:-]{1,128}`).
  */
-data class ConduitBotLink(val profile: String) {
+data class ConduitBotLink(val profile: String, val dashboardId: String? = null) {
     companion object {
         private const val MAX_TOKEN = 128
         private val TOKEN = Regex("[A-Za-z0-9_.:-]{1,$MAX_TOKEN}")

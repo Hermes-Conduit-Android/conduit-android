@@ -8,6 +8,7 @@ import app.conduit.android.data.DiagTraces
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
 import app.conduit.android.launch.SharedPictureKind
+import app.conduit.android.proto.HermesCallOpening
 import app.conduit.android.voice.VoiceCall
 import app.conduit.android.voice.VoiceChatPort
 import app.conduit.android.voice.VoicePrefs
@@ -50,6 +51,8 @@ class GeminiLiveConversationController(
     private val openRelay: (suspend (okhttp3.WebSocketListener) -> okhttp3.WebSocket?)? = null,
     /** Waiting screenshot or photo on the attached chat at setup time (Ask Hermes About Screen). */
     private val pendingPictureKind: () -> SharedPictureKind? = { null },
+    /** Why Hermes called, on a call it placed: the model says it first. */
+    private val callOpening: HermesCallOpening? = null,
 ) : VoiceCall, GeminiLiveSession.Listener {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -92,6 +95,10 @@ class GeminiLiveConversationController(
     private data class QueuedNotice(val text: String, val turnComplete: Boolean)
     private val notices = ArrayDeque<QueuedNotice>()
     private var userSpeaking = false
+    /** This connection was sent the opening: what the model says from now on is it. */
+    private var openingSent = false
+    /** Gives up on an opening the model answers with nothing, so that later notes aren't held behind it. */
+    private var openingWait: Job? = null
 
     override fun start() {
         // Nothing reaches the provider, a credential for it included, until the user has allowed it.
@@ -127,6 +134,7 @@ class GeminiLiveConversationController(
                                     DirectLiveProvider.Qwen -> LiveSearch.None
                                 },
                                 pendingPictureKind = pendingPictureKind(),
+                                callBlock = callOpening?.instructionBlock.orEmpty(),
                             ) + if (provider == DirectLiveProvider.Grok) GrokLiveAdapter.extraInstructions(java.time.ZonedDateTime.now()) else "",
                             functions = GeminiLiveInstructions.functions,
                             googleSearch = provider == DirectLiveProvider.Gemini,
@@ -175,13 +183,31 @@ class GeminiLiveConversationController(
             microphone = mic
         }
         if (state == VoiceState.Thinking && !isBusyWithHermes()) state = VoiceState.Listening
-        flushNotices()
+        // A turn the last connection was in the middle of never completes on this one.
+        modelDone = true
+        // Again only if the model never began it on an earlier connection. Hermes' notes wait behind it.
+        callOpening?.takeIf { !it.said }?.let {
+            session?.send(GeminiLiveProtocol.textTurnMessage(it.openingTurn))
+            openingSent = true
+            modelDone = false
+            openingWait?.cancel()
+            openingWait = scope.launch {
+                delay(OPENING_SILENCE_MS)
+                modelDone = true
+                flushNotices()
+            }
+        }
+        if (!speaker.isPlaying) speakerDrained()
     }
 
     override fun onReconnecting() {
         if (!isActive) return
         isConnecting = true
         DiagTraces.liveCall.note("Dropped, reconnecting")
+        // What the user was saying went with the connection.
+        userSpeaking = false
+        openingSent = false
+        openingWait?.cancel()
     }
 
     override fun onFailed(message: String) = fail(message)
@@ -190,6 +216,10 @@ class GeminiLiveConversationController(
         if (!isActive) return
         when (event) {
             is GeminiLiveProtocol.ServerEvent.Audio -> {
+                // An empty frame plays nothing, so the model hasn't begun to speak.
+                if (event.pcm.isEmpty()) return
+                if (openingSent) callOpening?.said = true
+                openingWait?.cancel()
                 if (!isOutputMuted) speaker.play(event.pcm, event.sampleRate)
                 if (modelDone) DiagTraces.liveCall.note("Voice starts")
                 modelDone = false
@@ -205,6 +235,10 @@ class GeminiLiveConversationController(
                 repliedOpen = false
             }
             is GeminiLiveProtocol.ServerEvent.OutputTranscription -> {
+                if (event.text.isNotBlank()) {
+                    if (openingSent) callOpening?.said = true
+                    openingWait?.cancel()
+                }
                 if (!repliedOpen) { lastReply = ""; repliedOpen = true }
                 lastReply += event.text
                 heardOpen = false
@@ -217,12 +251,16 @@ class GeminiLiveConversationController(
             }
             GeminiLiveProtocol.ServerEvent.TurnComplete -> {
                 DiagTraces.liveCall.note("Turn complete")
+                openingWait?.cancel()
                 modelDone = true
                 heardOpen = false
                 userSpeaking = false
                 if (!speaker.isPlaying) speakerDrained()
             }
-            is GeminiLiveProtocol.ServerEvent.ToolCall -> event.calls.forEach { handle(it) }
+            is GeminiLiveProtocol.ServerEvent.ToolCall -> {
+                openingWait?.cancel()
+                event.calls.forEach { handle(it) }
+            }
             is GeminiLiveProtocol.ServerEvent.ToolCallCancellation -> Unit
             else -> Unit
         }
@@ -290,7 +328,7 @@ class GeminiLiveConversationController(
     private fun isBusyWithHermes() = askJob?.isActive == true
 
     /** Notifies an active live call quietly (`turnComplete = false`) when a screenshot arrives or is removed mid-call. */
-    fun notePendingPicture(notice: String) {
+    override fun notePendingPicture(notice: String) {
         if (!isActive || ending) return
         notices += QueuedNotice(notice, turnComplete = false)
         flushNotices()
@@ -316,6 +354,8 @@ class GeminiLiveConversationController(
             if (next.turnComplete) {
                 live.send(GeminiLiveProtocol.textTurnMessage(next.text))
                 modelDone = false
+                // What the model says next answers this, not the opening.
+                openingSent = false
                 break
             } else {
                 live.send(GeminiLiveProtocol.contextNoteMessage(next.text))
@@ -381,6 +421,7 @@ class GeminiLiveConversationController(
         startJob?.cancel()
         endJob?.cancel()
         askJob?.cancel()
+        openingWait?.cancel()
         session?.stop(); session = null
         microphone?.stop(); microphone = null
         speaker.flush()
@@ -415,5 +456,6 @@ class GeminiLiveConversationController(
         /** iOS `endGrace` / `endTimeout`. */
         const val END_GRACE_MS = 1_000L
         const val END_TIMEOUT_MS = 8_000L
+        const val OPENING_SILENCE_MS = 6_000L
     }
 }

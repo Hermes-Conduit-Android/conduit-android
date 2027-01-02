@@ -6,9 +6,7 @@ package app.conduit.android.data
  * `removingTags`, `normalizedPath`, `appendText`, `leftoverMarkers` and inline-code spans), so a tag
  * Hermes would deliver as a file is a card in the chat, and is shown, not said, in a call.
  *
- * Not ported: `namingFiles`, `fileName` and `rewritingTags`' naming form (a voice model describing a
- * reply says a file came; a call doesn't), and the Desktop directives beside the tags
- * (`TranscriptDirectives`).
+ * Not ported: the Desktop directives beside the tags (`TranscriptDirectives`).
  */
 internal object GatewayMediaTags {
     /** One piece of a line that holds at least one tag. */
@@ -173,15 +171,30 @@ internal object GatewayMediaTags {
     }
 
     /** [text] with every tag and directive removed, for places that read a reply rather than render it. */
-    fun removingTags(text: String): String {
+    // A link's label is words the reader wrote; the path is not.
+    fun removingTags(text: String): String = rewritingTags(text) { it.alt }
+
+    /** [text] with each file named instead of given by its path, for a model that tells about it (iOS `namingFiles`). */
+    fun namingFiles(text: String): String = rewritingTags(text, plainTags = true) { media ->
+        (media.alt?.let { "$it " } ?: "") + "(a file in the chat: ${fileName(media.path)})"
+    }
+
+    /** A file's name, never its path on the host or the rest of its address (iOS `fileName`). */
+    private fun fileName(path: String): String =
+        (if ("://" in path) path.substringBefore('?').substringBefore('#') else path)
+            .split('/', '\\').lastOrNull { it.isNotEmpty() } ?: path
+
+    /** With [plainTags], a line [plainTagExpression] reads is a file too. */
+    private fun rewritingTags(text: String, plainTags: Boolean = false, media: (Segment.Media) -> String?): String {
         if (!text.contains("MEDIA:", ignoreCase = true) && directives.none { text.contains(it) }) return text
         return text.split("\n").mapNotNull { line ->
-            val segments = segments(line) ?: return@mapNotNull line
-            // A link's label is words the reader wrote; the path is not.
+            val segments = segments(line)
+                ?: plainTagExpression.matchEntire(line.trim())?.takeIf { plainTags }?.let { listOf(Segment.Media(it.groupValues[1])) }
+                ?: return@mapNotNull line
             val kept = segments.mapNotNull { segment ->
                 when (segment) {
                     is Segment.Text -> segment.text
-                    is Segment.Media -> segment.alt
+                    is Segment.Media -> media(segment)
                 }
             }
             if (kept.isEmpty()) null else kept.joinToString(" ")
@@ -237,7 +250,7 @@ internal object GatewayMediaTags {
                     // The dashboard can't fetch a link, and a bracket would end the Markdown destination.
                     if (path.any { it in "<>" } || !inline && (unfinished || "://" in path)) return null
                     val name = segment.alt?.filterNot { it in "[]" } ?: pictureName(path)
-                    if (inline && (videos || !isVideo(path))) "![$name](<$path>)" else "![](<MEDIA:$path>)"
+                    if (inline && (videos || !isVideo(path))) markdownPicture(path, name) else "![](<MEDIA:$path>)"
                 }
             }
         }
@@ -257,6 +270,13 @@ internal object GatewayMediaTags {
         path.substringBefore('?').substringBefore('#').substringAfterLast('.', "").lowercase()
 
     fun isVideo(path: String): Boolean = AttachmentTypePolicy.videoExtension(extension(path))
+
+    /** Whether [path] is a picture on the Hermes host that the chat can draw. */
+    fun isHostPicture(path: String): Boolean =
+        path.startsWith("/") && isInline(path, files = true) && !isVideo(path) && path.none { it in "<>" }
+
+    /** [path] as the Markdown picture the chat draws. */
+    fun markdownPicture(path: String, name: String = pictureName(path)): String = "![$name](<$path>)"
 
     /** Whether the chat draws [path] itself. With [files], what it can't draw (SVG, `~/`, `C:/`) is a card instead. */
     private fun isInline(path: String, files: Boolean): Boolean {

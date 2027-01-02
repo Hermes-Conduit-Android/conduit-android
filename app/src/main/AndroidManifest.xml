@@ -13,6 +13,16 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING" />
     <!-- Single-frame MediaProjection capture for Ask Hermes About Screen (Android 14+). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <!-- A reply being read aloud goes on, with its media controls, while the phone is locked or another app is open. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- A tap on the assistant's bubble listens over other apps (BubbleMicrophoneService). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <!-- A mini app the user allowed keeps a task running while it isn't on screen (MiniAppForegroundService). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- A mini app the user allowed can change Do Not Disturb, after the user turns it on in Settings. -->
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
+    <!-- The assistant's floating bubble: off until it is turned on and allowed in Android's settings. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <!-- Restores Direct Connection notifications after device reboot or app update. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- A call from Hermes may take over the screen while it is off (Settings > Calls from Hermes). The app itself never shows over the lock screen. -->
@@ -22,8 +32,10 @@
 
     <!-- The composer's dictate mic (SpeechRecognizer). -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- A Classic or GPT-Live call plays through the loudspeaker or a headset instead of the earpiece, unless you choose the earpiece in Classic. Granted at install. -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <!-- QR pairing codes on the sign-in screen (images never leave the device) and the
-         composer's camera capture: Android denies ACTION_IMAGE_CAPTURE to an app that
+         composer's and mini apps' camera capture: Android denies ACTION_IMAGE_CAPTURE to an app that
          declares CAMERA without holding it, so the capture launch asks for it on first denial. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
@@ -139,7 +151,9 @@
                 <!-- The plain new-chat link: conduit://new. -->
                 <data android:scheme="conduit" android:host="new" />
             </intent-filter>
-            <!-- A chat by id: conduit://session/<id>?profile=<name> (#167), or a bot's chat: conduit://bot/<profile>. -->
+            <!-- A chat by id: conduit://session/<id>?profile=<name> (#167), a bot's chat: conduit://bot/<profile>,
+                 a widget's page: conduit://widget-agent/<id>, or a Live Page's home-screen shortcut:
+                 conduit://page/<id>?dashboard=<id>&profile=<name>. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -148,6 +162,7 @@
                 <data android:host="session" />
                 <data android:host="bot" />
                 <data android:host="widget-agent" />
+                <data android:host="page" />
             </intent-filter>
             <!-- Automation callback result: conduit://shortcut-result/{done|cancelled|failed}?token=...&result=... -->
             <intent-filter>
@@ -266,6 +281,7 @@
             android:exported="true"
             android:excludeFromRecents="true"
             android:autoRemoveFromRecents="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode"
             android:launchMode="singleTask"
             android:taskAffinity=""
             android:theme="@style/Theme.Conduit.AssistantOverlay"
@@ -282,13 +298,53 @@
 
         <!-- An agent-built mini app (conduit://mini-app/<id>), full screen. Each app gets its own
              task in Recents; home-screen icons are pinned shortcuts, which the launcher starts
-             as Conduit, so the activity needn't be exported. -->
+             as Conduit, so the activity needn't be exported. Turning the phone (to take a photo, say)
+             mustn't start the page over. It can ask to sit in a small window over other apps. -->
         <activity
             android:name=".launch.MiniAppActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout"
             android:exported="false"
             android:documentLaunchMode="intoExisting"
+            android:supportsPictureInPicture="true"
             android:theme="@style/Theme.Conduit"
             android:windowSoftInputMode="adjustResize" />
+
+        <!-- The scanner a mini app opens with hermes.device.scan(). -->
+        <activity
+            android:name=".launch.MiniAppScanActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Conduit" />
+
+        <!-- A reminder a mini app set, when its alarm goes off. Not exported. -->
+        <receiver
+            android:name=".launch.MiniAppReminderReceiver"
+            android:exported="false" />
+
+        <!-- The small periodic refresh a mini app asked for: wakes a hidden copy of its page. -->
+        <service
+            android:name=".launch.MiniAppRefreshJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <!-- Keeps a mini app the user allowed running while it isn't on screen, with its own ongoing notification. -->
+        <service
+            android:name=".launch.MiniAppForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keeps a mini app running while it is not on screen." />
+        </service>
+
+        <!-- Lets a mini app the user allowed read the notifications other apps show; off until the user turns notification access on in Settings. -->
+        <service
+            android:name=".launch.MiniAppNotificationListener"
+            android:exported="false"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
 
         <!-- Health Connect's "see how this app uses your data" (Android 14 and newer): opens Settings > Health. -->
         <activity-alias
@@ -321,6 +377,8 @@
             android:exported="false"
             android:label="@string/widget_agent_label">
             <intent-filter>
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.TIME_SET" />
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data
@@ -416,6 +474,24 @@
             android:name=".health.HealthSyncJobService"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <!-- Media controls for a reply being read aloud. -->
+        <service
+            android:name=".voice.ReplyMediaService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+
+        <!-- Runs only while the assistant's bubble listens. -->
+        <service
+            android:name=".assistant.BubbleMicrophoneService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
+
+        <!-- Runs only while the wake phrase is listened for on a locked phone. -->
+        <service
+            android:name=".voice.wake.LockedWakeService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
 
         <!-- Direct Connection live foreground service for instant background notifications and calls. -->
         <service

@@ -13,6 +13,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.key
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -23,10 +24,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.navigation.NamedNavArgument
+import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
@@ -36,6 +42,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import app.conduit.android.ConduitApp
+import app.conduit.android.assistant.AssistantActivity
 import app.conduit.android.calls.AnsweredCall
 import app.conduit.android.calls.ConduitCallManager
 import app.conduit.android.computer.ComputerLink
@@ -43,10 +50,16 @@ import app.conduit.android.computer.ComputerLinkBus
 import app.conduit.android.computer.ComputerMailbox
 import app.conduit.android.computer.ComputerPairing
 import app.conduit.android.computer.DesktopOffer
+import app.conduit.android.data.AgentWidgetStore
+import app.conduit.android.data.AppLock
 import app.conduit.android.data.DeviceReports
 import app.conduit.android.data.DiagTraces
+import app.conduit.android.data.KeptDashboard
+import app.conduit.android.data.NeedsYouStore
+import app.conduit.android.data.PagesApi
 import app.conduit.android.launch.BotLinkBus
 import app.conduit.android.launch.AgentWidgetOpenBus
+import app.conduit.android.launch.AgentWidgetRefresh
 import app.conduit.android.launch.CallBotAction
 import app.conduit.android.launch.CallBotBus
 import app.conduit.android.launch.CallBotLaunchResult
@@ -57,6 +70,8 @@ import app.conduit.android.launch.ChatIndex
 import app.conduit.android.launch.ConduitBotLink
 import app.conduit.android.launch.ConduitSessionLink
 import app.conduit.android.launch.NewChatLinkBus
+import app.conduit.android.launch.PageLink
+import app.conduit.android.launch.PageLinkBus
 import app.conduit.android.launch.ScreenQuestionChatHandoff
 import app.conduit.android.launch.ScreenQuestionPolicy
 import app.conduit.android.launch.ScreenQuestionRequest
@@ -65,9 +80,11 @@ import app.conduit.android.launch.SessionLinkBus
 import app.conduit.android.launch.VoiceSettingsLinkBus
 import app.conduit.android.launch.ShareDraftBus
 import app.conduit.android.launch.SharedPictureKind
+import app.conduit.android.launch.ShortcutSendRuntime
 import app.conduit.android.launch.ThingLookupBus
 import app.conduit.android.launch.WidgetLaunchBus
 import app.conduit.android.launch.WidgetLaunchLink
+import app.conduit.android.location.LocationHooks
 import app.conduit.android.proto.Parse
 import app.conduit.android.data.AttachmentStaging
 import app.conduit.android.data.BotCategoryOps
@@ -81,8 +98,11 @@ import app.conduit.android.data.DiagLog
 import app.conduit.android.data.HiddenChatSources
 import app.conduit.android.data.InstallationId
 import app.conduit.android.data.ModelPickerPrefs
+import app.conduit.android.data.PinnedChatOrders
 import app.conduit.android.data.ProviderInfo
 import app.conduit.android.data.SessionManagement
+import app.conduit.android.data.SettingsDestination
+import app.conduit.android.data.SettingsLandingController
 import app.conduit.android.data.tr
 import app.conduit.android.net.AuthError
 import app.conduit.android.net.SocketState
@@ -103,7 +123,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Navigation host. All ViewModels created via `viewModel(factory=…)`, scoped to their nav entry. */
 @Composable
@@ -112,6 +134,7 @@ fun AppNav(
     startSignedIn: Boolean = false,
 ) {
     val connection = app.conduitConnection
+    val here = remember { OpenDashboard(app) }
     val nav = rememberNavController()
     val navScope = rememberCoroutineScope()
     val pluginCaps by connection.pluginCapabilities.collectAsStateWithLifecycle()
@@ -121,7 +144,7 @@ fun AppNav(
 
     var openBotChatJob by remember { mutableStateOf<Job?>(null) }
 
-    val openBotChat: (profile: String, openWorkPanel: Boolean) -> Unit = openBotChat@{ targetProfile, openWorkPanel ->
+    val openBotChat: (at: OpenDashboard, profile: String, openWorkPanel: Boolean) -> Unit = openBotChat@{ at, targetProfile, openWorkPanel ->
         if (openBotChatJob?.isActive == true) return@openBotChat
         val trimmed = targetProfile.trim()
         botChatOpensWithWork = if (openWorkPanel && trimmed.isNotEmpty()) {
@@ -132,12 +155,12 @@ fun AppNav(
         if (trimmed.isNotEmpty()) {
             val originEntryId = nav.currentBackStackEntry?.id
             openBotChatJob = navScope.launch {
-                val botChatId = resolveBotChatForWorkstream(connection, trimmed)
+                val botChatId = resolveBotChatForWorkstream(at.link, trimmed)
                 if (originEntryId != null && nav.currentBackStackEntry?.id != originEntryId) {
                     return@launch
                 }
                 val previous = nav.previousBackStackEntry
-                val prevRoute = previous?.destination?.route
+                val prevRoute = previous?.destination?.route?.removePrefix(FAR_PATTERN)
                 val prevStored = previous?.arguments?.getString(ARG_STORED)
                 val prevProfile = ChatStoredRoute.profile(previous?.arguments?.getString(ARG_PROFILE))
                 when (
@@ -152,9 +175,9 @@ fun AppNav(
                     WorkstreamBackAction.Pop -> nav.popBackStack()
                     is WorkstreamBackAction.ReplaceWithBotChat -> {
                         if (nav.popBackStack()) {
-                            nav.navigate(action.route)
+                            nav.navigate(at.route(action.route))
                         } else {
-                            nav.navigate(action.route) {
+                            nav.navigate(at.route(action.route)) {
                                 popUpTo(0) { inclusive = true }
                             }
                         }
@@ -167,13 +190,9 @@ fun AppNav(
     }
 
     val currentRoute by nav.currentBackStackEntryAsState()
-    val pendingLink by ConnectLinkBus.pending.collectAsStateWithLifecycle()
-    // Asked again on each screen, for a link that came while a computer's dashboards had the sign-in screen.
-    LaunchedEffect(pendingLink, currentRoute?.destination?.route) {
-        if (pendingLink != null && nav.currentDestination?.route != ROUTE_SIGNIN) {
-            nav.navigate(ROUTE_SIGNIN) { launchSingleTop = true }
-        }
-    }
+    val pendingArrival by ConnectLinkBus.arrival.collectAsStateWithLifecycle()
+    val savedDashboards by app.dashboardRegistry.dashboardsFlow.collectAsStateWithLifecycle()
+    var computerSigningIn by remember { mutableStateOf(false) }
 
     // A notification's tap opens the chat it names, once the app is signed in
     // (iOS routes a push's target to its conversation).
@@ -225,8 +244,9 @@ fun AppNav(
     fun openSavedDashboard(id: String, credentials: Credentials) {
         app.dashboardRegistry.setActive(null)
         app.connection.signOut()
+        val latest = app.dashboardRegistry.takeSignIn(id) ?: credentials
         app.dashboardRegistry.setActive(id)
-        app.connection.resumeSaved(credentials)
+        app.connection.resumeSaved(latest)
     }
     var tapHeldByCall by remember { mutableStateOf<PushTap?>(null) }
     LaunchedEffect(pendingTap, currentRoute?.destination?.route) {
@@ -235,7 +255,7 @@ fun AppNav(
         DiagLog.record("push", "tap surface=${pushTapSurface(tap)}")
         // A Reply's words outlive the tap: the chat's screen takes them once,
         // after it opens (iOS hands them to the chat its route opened).
-        tap.reply?.let { ChatReplyHandoff.put(tap.sessionId, it) }
+        tap.reply?.let { ChatReplyHandoff.put(app.dashboardRegistry.activeId(), tap.sessionId, it) }
         // Phone change notification tap: run a sync pass immediately so the confirmation card appears.
         if (tap.type == "phone.changes") {
             app.phoneSyncController.onPhoneChangesPush()
@@ -503,10 +523,29 @@ fun AppNav(
     // (`SessionManagement.shouldSkipCatalogRefreshForOpen`) and resume directly.
     val sessionLink by SessionLinkBus.pending.collectAsStateWithLifecycle()
     LaunchedEffect(sessionLink, currentRoute?.destination?.route) {
-        if (sessionLink == null) return@LaunchedEffect
-        val route = currentRoute?.destination?.route
-        if (route == null || route == ROUTE_SIGNIN) return@LaunchedEffect
-        val onScreen = currentRoute?.takeIf { route == ROUTE_CHAT_STORED }?.arguments?.getString(ARG_STORED)
+        val link = sessionLink ?: return@LaunchedEffect
+        val entry = currentRoute ?: return@LaunchedEffect
+        val route = entry.destination.route ?: return@LaunchedEffect
+        if (route == ROUTE_SIGNIN) return@LaunchedEffect
+        val far = link.combinedId
+        val active = app.screenQuestions.activeChat
+        val profile = ChatStoredRoute.profile(entry.arguments?.getString(ARG_PROFILE))
+        val kept = far?.let { app.combinedDashboards.kept(it) }
+        val currentProfile = profile ?: (kept?.connection ?: app.connection).savedCredentials()?.profile
+        fun matches(name: String?) = link.profile == null || link.profile == name.orEmpty().ifBlank { "default" }
+        val stored = entry.arguments?.getString(ARG_STORED)
+        if (far != null) {
+            if (kept != null &&
+                (entry.arguments?.getString(ARG_DASHBOARD) != far || stored != link.sessionId || !matches(currentProfile))
+            ) nav.navigate(farRoute(far, ChatStoredRoute.build(link.sessionId, link.profile)))
+            SessionLinkBus.consume()
+            return@LaunchedEffect
+        }
+        val onScreen = when {
+            isChatRoute(route) && active != null && link.sessionId in active.aliases && matches(active.profile) -> link.sessionId
+            route == ROUTE_CHAT_STORED && matches(currentProfile) -> stored
+            else -> null
+        }
         // No launchSingleTop here: the Bot Chat and the workstream share
         // chat/{stored}, so singleTop would replace the Bot Chat's entry
         // with the workstream's and Back would no longer return to it.
@@ -519,21 +558,146 @@ fun AppNav(
         ) { nav.navigate(it) }
     }
 
+    fun prepareLinkedDashboard(id: String): Boolean {
+        val target = app.dashboardRegistry.entry(id)?.credentials()
+        val error = widgetOpenError(target, hasActiveCall(), app.appLock)
+        if (error != null) Toast.makeText(app, error, Toast.LENGTH_SHORT).show()
+        if (error != null || app.appLock.locked.value) return false
+        if (id != app.dashboardRegistry.activeId()) {
+            openSavedDashboard(id, requireNotNull(target))
+            // The screens underneath belong to the dashboard just left.
+            nav.navigate(ROUTE_SESSIONS) { popUpTo(0) }
+        }
+        if (connection.state.value != SocketState.Open) app.connection.foregrounded()
+        return true
+    }
+
+    val widgetPage by AgentWidgetOpenBus.page.collectAsStateWithLifecycle()
+    val botLink by BotLinkBus.pending.collectAsStateWithLifecycle()
+    LaunchedEffect(widgetPage, botLink, currentRoute?.destination?.route) {
+        if (currentRoute?.destination?.route == ROUTE_SIGNIN && AgentWidgetOpenBus.dropSignedOut()) {
+            Toast.makeText(app, tr("Sign in to this widget's dashboard"), Toast.LENGTH_SHORT).show()
+        }
+    }
+    if (signedInRoute) widgetPage?.let { request ->
+        var api by remember(request) { mutableStateOf<PagesApi?>(null) }
+        fun close() { AgentWidgetOpenBus.page.compareAndSet(request, null) }
+        LaunchedEffect(request) {
+            val record = request.record(app)
+            if (record == null || !prepareLinkedDashboard(record.dashboardId)) {
+                // Unlock recreates the nav host. Keep the request for it.
+                if (!app.appLock.locked.value) {
+                    close()
+                    AgentWidgetOpenBus.set(request.id)
+                }
+                return@LaunchedEffect
+            }
+            if (awaitLinkedDashboard(connection) { record.dashboardId == app.dashboardRegistry.activeId() } &&
+                request.record(app) != null) {
+                api = runCatching { AgentWidgetRefresh.pages(app, record, readOnly = true) }.getOrNull()
+            }
+            if (api == null) {
+                Toast.makeText(app, tr("Live Pages couldn't load"), Toast.LENGTH_SHORT).show()
+                close()
+            }
+        }
+        api?.let { pages ->
+            val widgets by AgentWidgetStore.revision.collectAsStateWithLifecycle()
+            val dashboards by app.dashboardRegistry.revision.collectAsStateWithLifecycle()
+            LaunchedEffect(widgets, dashboards) {
+                val record = request.record(app)
+                if (record == null || record.dashboardId != app.dashboardRegistry.activeId()) close()
+            }
+            WidgetPage(
+                pages,
+                request.page,
+                currentRoute?.id,
+                home = request.record(app)?.let { PageLink.create(request.page, it.dashboardId, it.profile) },
+                onClose = ::close,
+            )
+        }
+    }
+
+    // A Live Page's home-screen shortcut (conduit://page/<id>?dashboard=…&profile=…):
+    // switches to the page's dashboard when needed and shows its newest version full
+    // screen. Like the widget links it waits for sign-in and unlock; a tap made on the
+    // sign-in screen is dropped, so a later sign-in never opens it.
+    val pageRequest by PageLinkBus.pending.collectAsStateWithLifecycle()
+    LaunchedEffect(pageRequest, currentRoute?.destination?.route) {
+        if (currentRoute?.destination?.route == ROUTE_SIGNIN && PageLinkBus.dropSignedOut()) {
+            Toast.makeText(app, tr("Sign in to open this page"), Toast.LENGTH_SHORT).show()
+        }
+    }
+    if (signedInRoute) pageRequest?.let { request ->
+        val link = request.link
+        val dashboards by app.dashboardRegistry.revision.collectAsStateWithLifecycle()
+        // The dashboard the page was read on; a switch to another one closes it (a switch for its own
+        // dashboard happens before it is read).
+        var readOn by remember(request) { mutableStateOf<String?>(null) }
+        LaunchedEffect(request, dashboards, readOn) {
+            val signedIn = app.dashboardRegistry.entry(link.dashboard)?.credentials() != null
+            if (shortcutLeftItsDashboard(readOn, app.dashboardRegistry.activeId(), signedIn)) PageLinkBus.consume(request)
+        }
+        // Another dashboard's page behind App Lock: the lock screen comes first, then the tap still opens it.
+        // An active call is answered by the loader instead, so the lock never takes the call's screen away.
+        val target = app.dashboardRegistry.entry(link.dashboard)?.credentials()
+        val hasCall = remember(request) { hasActiveCall() }
+        val waitingForUnlock = pageShortcutWaitsForUnlock(
+            linkDashboard = link.dashboard,
+            activeDashboard = app.dashboardRegistry.activeId(),
+            target = target,
+            hasCall = hasCall,
+            needsUnlock = app.appLock::needsUnlock,
+        )
+        LaunchedEffect(waitingForUnlock, target) {
+            if (waitingForUnlock) app.appLock.lockIfNeeded(target)
+        }
+        if (!waitingForUnlock) key(request) {
+            PageShortcut(
+                link = link,
+                load = {
+                    loadPageShortcut(
+                        link = link,
+                        dashboard = app.dashboardRegistry.entry(link.dashboard),
+                        activeDashboard = app.dashboardRegistry::activeId,
+                        hasCall = hasCall,
+                        switchDashboard = { credentials ->
+                            openSavedDashboard(link.dashboard, credentials)
+                            nav.navigate(ROUTE_SESSIONS) { popUpTo(0) }
+                        },
+                        connection = connection,
+                        foreground = { if (connection.state.value != SocketState.Open) app.connection.foregrounded() },
+                        // Once its dashboard is the one on screen, a later switch elsewhere closes the page.
+                        onActive = { readOn = link.dashboard },
+                    )
+                },
+                onClose = { PageLinkBus.consume(request) },
+            )
+        }
+    }
+
     // A conduit://bot/<profile> link (matching iOS `ConduitAppLink.bot(profile:)`):
     // resolves the bot's canonical Bot Chat and opens it once signed in.
-    val botLink by BotLinkBus.pending.collectAsStateWithLifecycle()
     LaunchedEffect(botLink, currentRoute?.destination?.route) {
         val link = botLink ?: return@LaunchedEffect
         val route = currentRoute?.destination?.route
         if (route == null || route == ROUTE_SIGNIN) return@LaunchedEffect
-        val resolved = resolveLinkedBotChat(connection, link.profile)
-        if (resolved != null) {
+        val dashboard = link.dashboardId
+        if (dashboard != null && !prepareLinkedDashboard(dashboard)) {
+            if (!app.appLock.locked.value) BotLinkBus.consume()
+            return@LaunchedEffect
+        }
+        val resolved = if (dashboard == null) resolveLinkedBotChat(connection, link.profile)
+        else resolveLinkedBotChat(connection, link.profile) {
+            dashboard == app.dashboardRegistry.activeId()
+        }
+        if (resolved != null && (dashboard == null || dashboard == app.dashboardRegistry.activeId())) {
             val (botChatId, resolvedProfile) = resolved
             val onScreen = currentRoute?.takeIf { route == ROUTE_CHAT_STORED }?.arguments?.getString(ARG_STORED)
             if (botChatId != onScreen) {
                 nav.navigate(ChatStoredRoute.build(botChatId, resolvedProfile))
             }
-        }
+        } else if (dashboard != null) Toast.makeText(app, tr("Couldn't open Bot Chat"), Toast.LENGTH_SHORT).show()
         BotLinkBus.consume()
     }
 
@@ -618,9 +782,13 @@ fun AppNav(
         ThingLookupBus.consume()
     }
 
+    // Why a parked screenshot is still waiting; gone once it is taken.
+    var screenshotNotice by remember { mutableStateOf<String?>(null) }
+
     // Ask Hermes About Screen: routes an incoming or parked screenshot once signed in and connected.
     suspend fun routeScreenQuestion(request: ScreenQuestionRequest, resumingParked: Boolean) {
-        fun toast(msg: String, length: Int = Toast.LENGTH_SHORT) = Toast.makeText(app, msg, length).show()
+        screenshotNotice = null // It was about an earlier screenshot, or about this one's wait.
+        fun toast(msg: String) = Toast.makeText(app, msg, Toast.LENGTH_SHORT).show()
         val activeDashboardId = app.dashboardRegistry.activeId()
         fun isStillValid(): Boolean = app.screenQuestions.canRetainInFlight(
             request = request,
@@ -700,10 +868,8 @@ fun AppNav(
                 targetId = created?.stored?.ifBlank { created.live.orEmpty() }.orEmpty()
                 if (targetId.isEmpty()) {
                     app.screenQuestions.park(request, profile = requestedProfile, dashboardId = activeDashboardId)
-                    toast(
-                        tr("Hermes could not start a chat for the screenshot. It's kept and will be attached once Hermes is ready."),
-                        Toast.LENGTH_LONG,
-                    )
+                    screenshotNotice =
+                        tr("Hermes could not start a chat for the screenshot. It's kept and will be attached once Hermes is ready.")
                     return
                 }
                 targetAliases = listOfNotNull(created?.live, created?.stored)
@@ -719,11 +885,13 @@ fun AppNav(
             attached = true
             val question = request.question?.trim()?.takeIf { it.isNotEmpty() }
             val voiceActiveNow = VoiceLaunch.active
+            // Asked again here: Hermes may have taken longer than the launch window to start the chat.
+            val waitsInComposer = resumingParked || ScreenQuestionPolicy.isLate(request, System.currentTimeMillis())
             when {
                 question != null -> {
                     val autoSend = ScreenQuestionPolicy.shouldAutoSendQuestion(
                         request = request,
-                        resumingParked = resumingParked,
+                        resumingParked = waitsInComposer,
                         chatBusy = chatBusy,
                         isSlashCommand = Parse.parseSlashCommand(question) != null,
                     )
@@ -739,7 +907,7 @@ fun AppNav(
                 inCurrentChat && voiceActiveNow -> Unit
                 ScreenQuestionPolicy.shouldStartVoice(
                     request = request,
-                    resumingParked = resumingParked,
+                    resumingParked = waitsInComposer,
                     chatBusy = chatBusy,
                     voiceActive = voiceActiveNow,
                     hasActiveCall = hasActiveCall(),
@@ -782,18 +950,36 @@ fun AppNav(
                 }
                 return@collectLatest
             }
-            routeScreenQuestion(taken, resumingParked = false)
+            routeScreenQuestion(taken, resumingParked = ScreenQuestionPolicy.isLate(taken, System.currentTimeMillis()))
         }
     }
 
-    // Keyed on signedInRoute + appSocketState (not parked itself) so a failed createSession
-    // re-parks cleanly and waits for the next reconnect instead of looping.
-    LaunchedEffect(signedInRoute, appSocketState) {
-        if (!signedInRoute || appSocketState != SocketState.Open) return@LaunchedEffect
-        val taken = app.screenQuestions.takeParked(app.dashboardRegistry.activeId()) ?: return@LaunchedEffect
-        val isLate = System.currentTimeMillis() - taken.request.enqueuedAtMs >= ScreenQuestionPolicy.INCOMING_TTL_MS
-        val isOffScreen = !app.screenQuestions.isForeground
-        routeScreenQuestion(taken.request, resumingParked = isLate || isOffScreen)
+    // Follows the socket (not parked itself) so a failed createSession re-parks cleanly and waits
+    // for the next reconnect instead of looping. The socket's own state, not the composed one: that
+    // stands still off screen, and a reconnect there would leave the screenshot parked.
+    LaunchedEffect(signedInRoute) {
+        if (!signedInRoute) return@LaunchedEffect
+        connection.state.collectLatest { socket ->
+            if (socket != SocketState.Open) return@collectLatest
+            val taken = app.screenQuestions.takeParked(app.dashboardRegistry.activeId()) ?: return@collectLatest
+            val isLate = ScreenQuestionPolicy.isLate(taken.request, System.currentTimeMillis())
+            val isOffScreen = !app.screenQuestions.isForeground
+            routeScreenQuestion(taken.request, resumingParked = isLate || isOffScreen)
+        }
+    }
+
+    // Hermes stayed away for the whole launch window: say where the screenshot is (iOS `screenQuestionFailureMessage`).
+    LaunchedEffect(Unit) {
+        app.screenQuestions.parked.collectLatest { waiting ->
+            if (waiting == null) {
+                screenshotNotice = null
+                return@collectLatest
+            }
+            delay(ScreenQuestionPolicy.LAUNCH_WINDOW_MS - (System.currentTimeMillis() - waiting.request.enqueuedAtMs))
+            if (connection.state.value == SocketState.Open) return@collectLatest
+            screenshotNotice =
+                tr("Conduit couldn't reach Hermes. Your screenshot is kept and will be attached to a chat when Hermes is back.")
+        }
     }
 
     // A wake phrase opens the voice conversation where [wakeVoiceTarget] says. Detecting it stopped
@@ -830,6 +1016,23 @@ fun AppNav(
                 VoiceLaunch.request()
                 nav.navigate(destination)
             }
+        }
+    }
+
+    var settingsLanding by remember { mutableStateOf<SettingsLandingController?>(null) }
+    fun updateSettingsLanding(destination: SettingsDestination?, anchors: List<String>) {
+        settingsLanding?.cancel()
+        settingsLanding = if (destination != null && anchors.isNotEmpty()) {
+            SettingsLandingController(destination, anchors, navScope)
+        } else {
+            null
+        }
+    }
+    LaunchedEffect(currentRoute?.destination?.route) {
+        if (currentRoute?.destination?.route == ROUTE_SESSIONS &&
+            settingsLanding?.page == SettingsDestination.PULSE
+        ) {
+            updateSettingsLanding(null, emptyList())
         }
     }
 
@@ -899,26 +1102,26 @@ fun AppNav(
                 return@composable
             }
 
-            val vm: SignInViewModel = viewModel(
-                key = if (computerHost == null) "signin" else "signin-${computerState.attempt}",
-                factory = viewModelFactory {
-                    initializer {
-                        SignInViewModel(
-                            connection, OkHttpDashboardAuthSource(app.httpClient), app.credentialStore, app.chatCache,
-                            biometricsAvailable = BiometricAuth.isAvailable(app),
-                            startEmptyForNewDashboard = hasExistingSessionBelow || computerHost != null,
-                        ).apply { computerHost?.let { applyConnectLink(ConnectLink.of(it)) } }
-                    }
-                },
-            )
-            val pending by ConnectLinkBus.pending.collectAsStateWithLifecycle()
-            LaunchedEffect(pending, computerHost) {
-                // A link opened meanwhile waits until the computer's dashboard is done with the form.
-                pending?.takeIf { computerHost == null }?.let {
-                    vm.applyConnectLink(it)
-                    ConnectLinkBus.consume()
+            if (computerHost != null) {
+                DisposableEffect(Unit) {
+                    computerSigningIn = true
+                    onDispose { computerSigningIn = false }
                 }
+                val computerLink = remember(computerState.attempt) { ConnectLink.of(computerHost) }
+                val computerVm: SignInViewModel = viewModel(key = "signin-${computerState.attempt}", factory = signInVmFactory(app, connection, startEmpty = true))
+                ConnectLinkSheet(
+                    link = computerLink,
+                    viewModel = computerVm,
+                    savedDashboards = savedDashboards,
+                    onApplyCodeName = { _, _, _ -> },
+                    onSignedIn = { computer.signedIn() },
+                    onCancel = { computer.cancelSignIn() },
+                    attempt = computerState.attempt.toLong(),
+                )
+                return@composable
             }
+
+            val vm: SignInViewModel = viewModel(key = "signin", factory = signInVmFactory(app, connection, startEmpty = hasExistingSessionBelow))
             // Guided Connection Setup hands its built address to the field
             // once; the operator confirms with Continue as usual.
             LaunchedEffect(Unit) {
@@ -926,13 +1129,8 @@ fun AppNav(
             }
             SignInScreen(
                 viewModel = vm,
-                onSignedIn = { if (computerHost != null) computer.signedIn() else openSessions() },
-                onCancelToExistingSession = if (computerHost != null) {
-                    {
-                        vm.abandon()
-                        computer.cancelSignIn()
-                    }
-                } else if (canReturnToExistingSession) {
+                onSignedIn = { openSessions() },
+                onCancelToExistingSession = if (canReturnToExistingSession) {
                     {
                         if (nav.previousBackStackEntry != null) {
                             nav.popBackStack()
@@ -966,7 +1164,7 @@ fun AppNav(
                                 app.pushNotifier.clearForChat(
                                     profile = chatProfile,
                                     sessionIds = aliases,
-                                    workRef = chatWorkRef(app, chatProfile, aliases),
+                                    workRef = chatWorkRef(app.botWorkStore, chatProfile, aliases),
                                     includeWaiting = includeWaiting,
                                 )
                                 if (includeWaiting) {
@@ -976,7 +1174,7 @@ fun AppNav(
                                 }
                             },
                             onChatListChanged = { rows, pinnedIds -> app.chatShortcuts.updateSessions(rows, pinnedIds) },
-                            onBiometricLockChanged = { app.chatShortcuts.refresh() },
+                            onBiometricLockChanged = { app.chatShortcuts.refresh(); app.endReplies() },
                             mutesApi = ChatMutesApi(
                                 request = { method, path, body ->
                                     val profile = connection.savedCredentials()?.profile ?: "default"
@@ -985,6 +1183,7 @@ fun AppNav(
                                 profile = { connection.savedCredentials()?.profile ?: "default" },
                             ),
                             categoryStore = app.chatCategories,
+                            pinOrders = PinnedChatOrders(PinnedChatOrders.prefs(app)),
                             hiddenSources = HiddenChatSources(HiddenChatSources.prefs(app)) { profile ->
                                 BotOrderSync(
                                     request = { method, path, body ->
@@ -1061,7 +1260,15 @@ fun AppNav(
                 onOpenBotWorkSettings = { botProfile, botName ->
                     nav.navigate(botWorkSettingsRoute(botProfile, botName))
                 },
+                onOpenFarChat = { dashboardId, stored, chatProfile ->
+                    nav.navigate(farRoute(dashboardId, ChatStoredRoute.build(stored, chatProfile)))
+                },
+                onOpenFarRoom = { dashboardId, roomId ->
+                    nav.navigate(farRoute(dashboardId, groupChatsRoute(roomId)))
+                },
                 onPairComputer = { nav.navigate(ROUTE_PAIR_COMPUTER) { launchSingleTop = true } },
+                activeSettingsLanding = settingsLanding,
+                onSetSettingsLanding = ::updateSettingsLanding,
             )
         }
 
@@ -1127,16 +1334,25 @@ fun AppNav(
             ),
         ) { entry ->
             val showSettings = entry.arguments?.getBoolean(ARG_SETTINGS) ?: false
-            PulseScreen(
-                connection = connection,
-                onBack = { nav.popBackStack() },
-                onOpenChat = { stored, chatProfile ->
-                    nav.navigate(ChatStoredRoute.build(stored, chatProfile))
-                },
-                onNewChat = { nav.navigate(ROUTE_CHAT_NEW) },
-                initialShowSettings = showSettings,
-                onOpenPhoneSettings = { nav.navigate(ROUTE_PHONE_SETTINGS) { launchSingleTop = true } },
-            )
+            val group by app.combinedDashboards.group.collectAsStateWithLifecycle()
+            CompositionLocalProvider(
+                LocalSettingsLanding provides settingsLanding?.takeIf { it.page == SettingsDestination.PULSE },
+            ) {
+                CombinedPulseScreen(
+                    group = group,
+                    connection = connection,
+                    onBack = { nav.popBackStack() },
+                    onOpenChat = { stored, chatProfile ->
+                        nav.navigate(ChatStoredRoute.build(stored, chatProfile))
+                    },
+                    onOpenFarChat = { dashboardId, stored, chatProfile ->
+                        nav.navigate(farRoute(dashboardId, ChatStoredRoute.build(stored, chatProfile)))
+                    },
+                    onNewChat = { nav.navigate(ROUTE_CHAT_NEW) },
+                    initialShowSettings = showSettings,
+                    onOpenPhoneSettings = { nav.navigate(ROUTE_PHONE_SETTINGS) { launchSingleTop = true } },
+                )
+            }
         }
 
         // --- Settings > Calendar & phone (reachable from Pulse suggestion cards) ---
@@ -1189,7 +1405,7 @@ fun AppNav(
         ) { entry ->
             val cwd = entry.arguments?.getString(ARG_CWD).orEmpty()
             val folderProfile = entry.arguments?.getString(ARG_PROFILE).orEmpty().ifBlank { null }
-            val vm: ChatViewModel = viewModel(
+            val vm: RouteChat = viewModel(
                 key = "$ROUTE_CHAT_IN_FOLDER:$cwd:$folderProfile",
                 factory = chatViewModelFactory {
                     ChatViewModel.forNew(
@@ -1206,11 +1422,10 @@ fun AppNav(
                 },
             )
             ChatRoute(
-                viewModel = vm,
-                connection = connection,
+                viewModel = vm.chat,
+                at = here,
                 nav = nav,
                 app = app,
-                servesBotWorkstreams = pluginCaps.servesBotWorkstreams,
                 botChatOpensWithWork = botChatOpensWithWork,
                 onConsumeBotChatOpensWithWork = { botChatOpensWithWork = null },
                 onOpenBotChat = openBotChat,
@@ -1225,7 +1440,7 @@ fun AppNav(
             ),
         ) { entry ->
             val newProfile = ChatStoredRoute.profile(entry.arguments?.getString(ARG_PROFILE))
-            val vm: ChatViewModel = viewModel(
+            val vm: RouteChat = viewModel(
                 key = "$ROUTE_CHAT_NEW:${newProfile.orEmpty()}",
                 factory = chatViewModelFactory {
                     ChatViewModel.forNew(
@@ -1241,11 +1456,10 @@ fun AppNav(
                 },
             )
             ChatRoute(
-                viewModel = vm,
-                connection = connection,
+                viewModel = vm.chat,
+                at = here,
                 nav = nav,
                 app = app,
-                servesBotWorkstreams = pluginCaps.servesBotWorkstreams,
                 botChatOpensWithWork = botChatOpensWithWork,
                 onConsumeBotChatOpensWithWork = { botChatOpensWithWork = null },
                 onOpenBotChat = openBotChat,
@@ -1255,7 +1469,7 @@ fun AppNav(
 
         // --- Chat: new chat "chat/new"; VM factory calls createSession() ---
         composable(ROUTE_CHAT_NEW) {
-            val vm: ChatViewModel = viewModel(
+            val vm: RouteChat = viewModel(
                 key = ROUTE_CHAT_NEW,
                 factory = chatViewModelFactory {
                     ChatViewModel.forNew(
@@ -1270,11 +1484,10 @@ fun AppNav(
                 },
             )
             ChatRoute(
-                viewModel = vm,
-                connection = connection,
+                viewModel = vm.chat,
+                at = here,
                 nav = nav,
                 app = app,
-                servesBotWorkstreams = pluginCaps.servesBotWorkstreams,
                 botChatOpensWithWork = botChatOpensWithWork,
                 onConsumeBotChatOpensWithWork = { botChatOpensWithWork = null },
                 onOpenBotChat = openBotChat,
@@ -1283,40 +1496,44 @@ fun AppNav(
         }
 
         // --- Chat: existing chat "chat/{stored}?profile={profile}" ---
-        composable(
+        dashboardComposable(
+            app = app,
+            nav = nav,
             route = ROUTE_CHAT_STORED,
             arguments = listOf(
                 navArgument(ARG_STORED) { type = NavType.StringType },
                 navArgument(ARG_PROFILE) { type = NavType.StringType; defaultValue = "" },
             ),
-        ) { entry ->
+        ) { entry, at ->
             val stored = entry.arguments?.getString(ARG_STORED).orEmpty()
             // The chat's own profile (a bot's chat lives in the bot profile's
             // state.db); null opens it on the dashboard's.
             val chatProfile = ChatStoredRoute.profile(entry.arguments?.getString(ARG_PROFILE))
-            val vm: ChatViewModel = viewModel(
-                key = "chat-$stored:$chatProfile",
-                factory = chatViewModelFactory {
+            val vm: RouteChat = viewModel(
+                key = listOfNotNull("chat-$stored:$chatProfile", at.far?.hashCode()).joinToString(":"),
+                factory = chatViewModelFactory(
+                    store = { AssistantActivity.reclaimChatStore(stored, chatProfile ?: at.profile.ifBlank { "default" }, at.far) },
+                ) {
                     ChatViewModel.forStored(
-                        connection,
+                        at.link,
                         stored,
                         app.chatCache,
                         profile = chatProfile,
-                        alternateSessionIds = ChatAlternateIds.take(stored),
-                        onNotificationEvent = { handleChatNotification(app, it) },
-                        screenQuestions = app.screenQuestions,
-                        dashboardIdProvider = { app.dashboardRegistry.activeId() },
-                        hermesInboxStore = app.hermesInboxStore,
-                        categoryStore = app.chatCategories,
+                        // A notification's ids, and those open on the dashboard on screen.
+                        alternateSessionIds = if (at.far == null) ChatAlternateIds.take(stored) else emptyList(),
+                        onNotificationEvent = { handleChatNotification(app, it, at.far) },
+                        screenQuestions = app.screenQuestions.takeIf { at.far == null },
+                        dashboardIdProvider = { at.id },
+                        hermesInboxStore = app.hermesInboxStore.takeIf { at.far == null },
+                        categoryStore = app.chatCategories.takeIf { at.far == null },
                     )
                 },
             )
             ChatRoute(
-                viewModel = vm,
-                connection = connection,
+                viewModel = vm.chat,
+                at = at,
                 nav = nav,
                 app = app,
-                servesBotWorkstreams = pluginCaps.servesBotWorkstreams,
                 botChatOpensWithWork = botChatOpensWithWork,
                 onConsumeBotChatOpensWithWork = { botChatOpensWithWork = null },
                 onOpenBotChat = openBotChat,
@@ -1326,64 +1543,90 @@ fun AppNav(
         }
 
         // --- Folder: the chat's (or a project's) host files (iOS ⋯ › Artifacts › Folder) ---
-        composable(
+        dashboardComposable(
+            app = app,
+            nav = nav,
             route = ROUTE_WORKSPACE,
             arguments = listOf(
                 navArgument(ARG_PATH) { type = NavType.StringType; defaultValue = "" },
                 navArgument(ARG_PROFILE) { type = NavType.StringType; defaultValue = "" },
             ),
-        ) { entry ->
+        ) { entry, at ->
             val path = entry.arguments?.getString(ARG_PATH).orEmpty().ifBlank { null }
             val folderProfile = entry.arguments?.getString(ARG_PROFILE).orEmpty().ifBlank { null }
             WorkspaceScreen(
-                connection = connection,
-                profile = folderProfile ?: profile.orEmpty(),
+                connection = at.link,
+                profile = folderProfile ?: at.profile,
                 initialPath = path,
                 onBack = { nav.popBackStack() },
-                onOpenArtifacts = { nav.navigate(artifactsRoute(emptyList(), path, folderProfile ?: profile.orEmpty())) },
+                onOpenArtifacts = { nav.navigate(at.route(artifactsRoute(emptyList(), path, folderProfile ?: at.profile))) },
             )
         }
 
         // --- Artifacts: what the open chat (or the profile's chats) produced ---
-        composable(
+        dashboardComposable(
+            app = app,
+            nav = nav,
             route = ROUTE_ARTIFACTS,
             arguments = listOf(
                 navArgument(ARG_SESSIONS) { type = NavType.StringType; defaultValue = "" },
                 navArgument(ARG_FOLDER) { type = NavType.StringType; defaultValue = "" },
                 navArgument(ARG_PROFILE) { type = NavType.StringType; defaultValue = "" },
             ),
-        ) { entry ->
+        ) { entry, at ->
             val ids = entry.arguments?.getString(ARG_SESSIONS).orEmpty()
                 .split(',')
                 .map { it.trim() }
                 .filter { it.isNotEmpty() }
             val folder = entry.arguments?.getString(ARG_FOLDER).orEmpty().ifBlank { null }
             val artifactsProfile = entry.arguments?.getString(ARG_PROFILE).orEmpty().ifBlank { null }
-                ?: profile.orEmpty()
+                ?: at.profile
             ArtifactsScreen(
-                connection = connection,
+                connection = at.link,
                 profile = artifactsProfile,
                 sessionIds = ids,
                 chatFolder = folder,
                 onBack = { nav.popBackStack() },
-                onOpenFolder = { path -> nav.navigate(workspaceRoute(path, artifactsProfile)) },
+                onOpenFolder = { path -> nav.navigate(at.route(workspaceRoute(path, artifactsProfile))) },
             )
         }
 
+        // --- Browse Apps, from a chat's apps card ---
+        dashboardComposable(
+            app = app,
+            nav = nav,
+            route = ROUTE_HOSTED_APPS,
+            arguments = listOf(
+                navArgument(ARG_SUGGESTED) { type = NavType.StringType; defaultValue = "" },
+                navArgument(ARG_PROFILE) { type = NavType.StringType; defaultValue = "" },
+            ),
+        ) { entry, at ->
+            val apps = rememberHostedApps(at.link, entry.arguments?.getString(ARG_PROFILE))
+            val socket by at.link.state.collectAsStateWithLifecycle()
+            if (apps != null) {
+                HostedAppsScreen(
+                    apps, connected = socket == SocketState.Open, onBack = { nav.popBackStack() },
+                    suggested = entry.arguments?.getString(ARG_SUGGESTED).orEmpty().split(',').filter { it.isNotEmpty() },
+                )
+            }
+        }
+
         // --- Bot Editor (from Bot Chat's ⋯ > Edit Bot) ---
-        composable(
+        dashboardComposable(
+            app = app,
+            nav = nav,
             route = ROUTE_BOT_EDITOR,
             arguments = listOf(
                 navArgument(ARG_PROFILE) { type = NavType.StringType },
             ),
-        ) { entry ->
+        ) { entry, at ->
             val botProfile = entry.arguments?.getString(ARG_PROFILE).orEmpty()
             val ctx = LocalContext.current
             val botsVm: BotsViewModel = viewModel(
                 key = "bot-editor-$botProfile",
                 factory = viewModelFactory {
                     initializer {
-                        BotsViewModel(
+                        at.far?.let { farBotsViewModel(app, it) } ?: BotsViewModel(
                             connection = connection,
                             orderStore = DeviceBotOrderStore(ctx),
                             orderSync = BotOrderSync(
@@ -1424,53 +1667,55 @@ fun AppNav(
             }
             BotEditorScreen(
                 viewModel = botsVm,
-                connection = connection,
+                connection = at.link,
                 target = BotEditorTarget.Edit(botProfile),
                 onClose = { nav.popBackStack() },
                 onOpenChat = { stored, chatProfile ->
-                    nav.navigate(ChatStoredRoute.build(stored, chatProfile))
+                    nav.navigate(at.route(ChatStoredRoute.build(stored, chatProfile)))
                 },
-                servesBotWorkSettings = pluginCaps.servesBotWorkSettings,
+                servesBotWorkSettings = at.capabilities().servesBotWorkSettings,
                 onOpenWorkSettings = {
-                    nav.navigate(botWorkSettingsRoute(botProfile, botDisplayName))
+                    nav.navigate(at.route(botWorkSettingsRoute(botProfile, botDisplayName)))
                 },
             )
         }
 
         // --- Edit Bot > Work settings (iOS `BotWorkSettingsView`) ---
-        composable(
+        dashboardComposable(
+            app = app,
+            nav = nav,
             route = ROUTE_BOT_WORK_SETTINGS,
             arguments = listOf(
                 navArgument(ARG_PROFILE) { type = NavType.StringType },
                 navArgument(ARG_NAME) { type = NavType.StringType; defaultValue = "" },
             ),
-        ) { entry ->
+        ) { entry, at ->
             val botProfile = entry.arguments?.getString(ARG_PROFILE).orEmpty()
             val botDisplayName = entry.arguments?.getString(ARG_NAME).orEmpty().ifBlank { botProfile }
             val scope = rememberCoroutineScope()
-            val isConnected = remember(connection, scope) {
-                connection.connectedStateIn(scope)
+            val isConnected = remember(at.link, scope) {
+                at.link.connectedStateIn(scope)
             }
-            val controller = remember(connection, botProfile, scope, isConnected) {
+            val controller = remember(at.link, botProfile, scope, isConnected) {
                 BotWorkSettingsController(
                     scope = scope,
                     fetchSettings = {
-                        val api = connection.botWorkApi()
+                        val api = at.link.botWorkApi()
                             ?: throw IllegalStateException("Not connected to a dashboard")
                         api.fetchSettings(botProfile)
                     },
                     saveSettings = { body ->
-                        val api = connection.botWorkApi()
+                        val api = at.link.botWorkApi()
                             ?: throw IllegalStateException("Not connected to a dashboard")
                         api.saveSettings(botProfile, body).also {
                             app.appScope.launch {
-                                app.botWorkStore.refresh(botProfile, afterAction = true)
+                                at.botWork.refresh(botProfile, afterAction = true)
                             }
                         }
                     },
                     isConnected = isConnected,
                     fetchWatchSlot = {
-                        connection.helperModelsForProfile(botProfile)
+                        at.link.helperModelsForProfile(botProfile)
                             .firstOrNull { it.id == BotWorkSettingsController.WORK_WATCH_TASK }
                     },
                 )
@@ -1486,12 +1731,12 @@ fun AppNav(
             DisposableEffect(controller) {
                 onDispose { controller.stop() }
             }
-            var availableModels by remember(connection) { mutableStateOf<List<ProviderInfo>>(emptyList()) }
+            var availableModels by remember(at.link) { mutableStateOf<List<ProviderInfo>>(emptyList()) }
             val connectedNow by isConnected.collectAsStateWithLifecycle()
-            LaunchedEffect(connection, connectedNow) {
+            LaunchedEffect(at.link, connectedNow) {
                 if (availableModels.isEmpty()) {
                     val fetched = try {
-                        connection.modelDefaults()?.providers.orEmpty()
+                        at.link.modelDefaults()?.providers.orEmpty()
                     } catch (e: CancellationException) {
                         throw e
                     } catch (_: Throwable) {
@@ -1508,20 +1753,22 @@ fun AppNav(
                 onBack = { nav.popBackStack() },
                 availableModels = availableModels,
                 hasWatchSlotLoader = true,
-                onOpenWatchModel = { nav.navigate(workWatchModelRoute(botProfile)) },
+                onOpenWatchModel = { nav.navigate(at.route(workWatchModelRoute(botProfile))) },
             )
         }
 
         // --- Edit Bot > Work > Watch Model (`conduit_work_watch` helper model picker) ---
-        composable(
+        dashboardComposable(
+            app = app,
+            nav = nav,
             route = ROUTE_WORK_WATCH_MODEL,
             arguments = listOf(
                 navArgument(ARG_PROFILE) { type = NavType.StringType },
             ),
-        ) { entry ->
+        ) { entry, at ->
             val botProfile = entry.arguments?.getString(ARG_PROFILE).orEmpty()
             HelperModelSlotScreen(
-                connection = connection,
+                connection = at.link,
                 profile = botProfile,
                 taskId = BotWorkSettingsController.WORK_WATCH_TASK,
                 title = tr("Watch Model"),
@@ -1530,17 +1777,19 @@ fun AppNav(
         }
 
         // --- Bot's Screen (from Work panel / workstream screen box) ---
-        composable(
+        dashboardComposable(
+            app = app,
+            nav = nav,
             route = ROUTE_BOT_SCREEN,
             arguments = listOf(
                 navArgument(ARG_PROFILE) { type = NavType.StringType },
             ),
-        ) { entry ->
+        ) { entry, at ->
             val botProfile = entry.arguments?.getString(ARG_PROFILE).orEmpty()
             var resolvedBot by remember(botProfile) { mutableStateOf(BotProfile(name = botProfile)) }
-            LaunchedEffect(connection, botProfile) {
+            LaunchedEffect(at.link, botProfile) {
                 val found = try {
-                    connection.botRoster()?.bots?.firstOrNull { it.name.equals(botProfile, ignoreCase = true) }
+                    at.link.botRoster()?.bots?.firstOrNull { it.name.equals(botProfile, ignoreCase = true) }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Throwable) {
@@ -1549,23 +1798,25 @@ fun AppNav(
                 if (found != null) resolvedBot = found
             }
             BotScreenScreen(
-                connection = connection,
+                connection = at.link,
                 bot = resolvedBot,
                 onBack = { nav.popBackStack() },
-                botWorkStore = app.botWorkStore,
+                botWorkStore = at.botWork,
             )
         }
 
         // --- Group Chats (direct room open from a workstream card) ---
-        composable(
+        dashboardComposable(
+            app = app,
+            nav = nav,
             route = ROUTE_GROUP_CHATS,
             arguments = listOf(
                 navArgument(ARG_ROOM) { type = NavType.StringType; defaultValue = "" },
             ),
-        ) { entry ->
+        ) { entry, at ->
             val roomId = entry.arguments?.getString(ARG_ROOM).orEmpty().ifBlank { null }
             GroupChatsScreen(
-                connection = connection,
+                connection = at.link,
                 onBack = { nav.popBackStack() },
                 initialRoomId = roomId,
             )
@@ -1577,21 +1828,124 @@ fun AppNav(
                 CrashReportOverlay(remember { DeviceReports(app) })
                 PhoneChangeOverlay(controller = app.phoneSyncController)
                 AgentSettingsOverlay(app.agentSettings)
+                screenshotNotice?.let { ScreenshotWaitingBanner(it, onDismiss = { screenshotNotice = null }) }
+            }
+        }
+        // A sign-in code (scanned on the sign-in screen or opened as a conduit://connect link)
+        // asks here above both the sign-in screen and the signed-in app (iOS RootView.sheetAboveAll).
+        // Waits while a desktop dashboard owns the sheet, defers replacements while an attempt is
+        // in flight or completing, and abandons any superseded idle/failed attempt before swapping.
+        val connectLinkHost: ConnectLinkHostState = viewModel(key = "connect-link-host", factory = ConnectLinkHostState.Factory)
+        ConnectLinkOverlay(
+            pendingArrival = pendingArrival,
+            suppressed = computerSigningIn,
+            savedDashboards = savedDashboards,
+            viewModelFor = { id ->
+                viewModel(key = "connect-link-$id", factory = signInVmFactory(app, connection, startEmpty = true))
+            },
+            onApplyCodeName = { baseUrl, name, createdAfter ->
+                app.dashboardRegistry.renameIfUnique(baseUrl, name, createdAfter = createdAfter)
+            },
+            onSignedIn = { arrivalId ->
+                ConnectLinkBus.consume(arrivalId)
+                app.chatShortcuts.refresh()
+                nav.navigate(ROUTE_SESSIONS) { popUpTo(0); launchSingleTop = true }
+            },
+            onCancel = { arrivalId -> ConnectLinkBus.consume(arrivalId) },
+            hostState = connectLinkHost,
+        )
+    }
+}
+
+/** The dashboard a screen shows: the one on screen, or a combined one open in place ([far]). */
+private class OpenDashboard(private val app: ConduitApp, val far: KeptDashboard? = null) {
+    val link: ConduitConnection = far?.link ?: app.conduitConnection
+    val botWork: BotWorkStore get() = far?.botWork ?: app.botWorkStore
+    val needsYou: NeedsYouStore get() = far?.needsYou ?: app.needsYouStore
+
+    /** The profile it runs as, for a screen that names none. */
+    val profile: String get() = (link.savedCredentials() ?: app.credentialStore.load().takeIf { far == null })?.profile.orEmpty()
+
+    /** Its id among the saved dashboards. */
+    val id: String? get() = far?.id ?: app.dashboardRegistry.activeId()
+
+    @Composable
+    fun capabilities() = link.pluginCapabilities.collectAsStateWithLifecycle().value
+
+    /** [route] on this dashboard. */
+    fun route(route: String): String = if (far == null) route else farRoute(far.id, route)
+}
+
+/**
+ * A screen that also opens in place for another combined dashboard, under [FAR_PATTERN] (iOS 2.5):
+ * it runs over that one's kept connection, and closes once the connection is let go.
+ */
+private fun NavGraphBuilder.dashboardComposable(
+    app: ConduitApp,
+    nav: NavHostController,
+    route: String,
+    arguments: List<NamedNavArgument>,
+    content: @Composable (entry: NavBackStackEntry, at: OpenDashboard) -> Unit,
+) {
+    composable(route, arguments) { entry -> content(entry, remember { OpenDashboard(app) }) }
+    composable(
+        route = FAR_PATTERN + route,
+        arguments = arguments + navArgument(ARG_DASHBOARD) { type = NavType.StringType },
+    ) { entry ->
+        val group by app.combinedDashboards.group.collectAsStateWithLifecycle()
+        val id = entry.arguments?.getString(ARG_DASHBOARD)
+        val kept = group.firstOrNull { it.id == id }?.kept
+        if (kept == null) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            // Conduit just reopened here connects the group again first; let go for good, the screen closes.
+            LaunchedEffect(Unit) {
+                delay(FAR_REOPEN_MS)
+                nav.popBackStack(entry.destination.id, inclusive = true)
+            }
+        } else {
+            key(kept) {
+                CompositionLocalProvider(LocalFarDashboard provides kept) {
+                    content(entry, remember { OpenDashboard(app, kept) })
+                }
             }
         }
     }
 }
 
+/** Hands what was typed in a bot's Ask field to its chat on [dashboardId], which is about to open. */
+internal fun sendAskToChat(dashboardId: String?, stored: String, text: String) {
+    // A command waits in the chat's composer: the handoff that sends would send it as plain words.
+    if (Parse.parseSlashCommand(text) != null) {
+        ChatComposerHandoff.put(dashboardId, stored, text)
+    } else {
+        LocationHooks.messageSent?.invoke()
+        ChatReplyHandoff.put(dashboardId, stored, text)
+    }
+}
+
+/** A kept dashboard's bots, read and managed over its own connection. */
+internal fun farBotsViewModel(app: ConduitApp, kept: KeptDashboard) = BotsViewModel(
+    connection = kept.link,
+    botWorkStore = kept.botWork,
+    needsYouStore = kept.needsYou,
+    dashboardIdProvider = { kept.id },
+    rosterCache = app.chatCache,
+    rosterDashboard = { kept.baseUrl },
+    readsStatusesWithRoster = true,
+    lastReply = { stored, profile -> ShortcutSendRuntime.lastReply(kept.connection, stored, profile) },
+    sendToChat = { stored, text -> sendAskToChat(kept.id, stored, text) },
+)
+
 @Composable
 private fun ChatRoute(
     viewModel: ChatViewModel,
-    connection: ConduitConnection,
+    /** The dashboard the chat is on: the one on screen, or a combined one open in place. */
+    at: OpenDashboard,
     nav: NavHostController,
     app: ConduitApp,
-    servesBotWorkstreams: Boolean,
     botChatOpensWithWork: BotChatOpensWithWork?,
     onConsumeBotChatOpensWithWork: () -> Unit,
-    onOpenBotChat: (profile: String, openWorkPanel: Boolean) -> Unit,
+    onOpenBotChat: (at: OpenDashboard, profile: String, openWorkPanel: Boolean) -> Unit,
     answeredCall: AnsweredCall? = null,
     stored: String? = null,
     takesShare: Boolean = false,
@@ -1602,7 +1956,7 @@ private fun ChatRoute(
     val resolvedIds by viewModel.resolvedIds.collectAsStateWithLifecycle()
     val chatState by viewModel.state.collectAsStateWithLifecycle()
     val botRoster by viewModel.botRoster.collectAsStateWithLifecycle()
-    val workState by app.botWorkStore.state.collectAsStateWithLifecycle()
+    val workState by at.botWork.state.collectAsStateWithLifecycle()
     val visibleIds = remember(resolvedIds, stored, botRoster, viewModel.activeProfile) {
         viewModel.trackedSessionIds(stored).toList()
     }
@@ -1618,11 +1972,11 @@ private fun ChatRoute(
             chatStarted = false
             viewModel.setOnScreen(false)
             VisibleChat.clear(owner = viewModel)
-            app.chatOnScreenSync.clear()
+            if (at.far == null) app.chatOnScreenSync.clear()
         }
     }
     LaunchedEffect(chatStarted, loading, activeSid, visibleIds, chatState.messages.isNotEmpty(), chatState.busy) {
-        if (chatStarted && !loading && activeSid.isNotBlank()) {
+        if (at.far == null && chatStarted && !loading && activeSid.isNotBlank()) {
             app.screenQuestions.setActiveChat(
                 ActiveChatSnapshot(
                     sessionId = activeSid,
@@ -1639,7 +1993,7 @@ private fun ChatRoute(
     DisposableEffect(viewModel) {
         onDispose {
             val latestSid = viewModel.resolvedIds.value.let { it.stored.ifBlank { it.live ?: stored.orEmpty() } }
-            if (latestSid.isNotBlank()) app.screenQuestions.clearActiveChat(latestSid)
+            if (latestSid.isNotBlank() && at.far == null) app.screenQuestions.clearActiveChat(latestSid)
             if (viewModel.loading.value) VoiceLaunch.take(sessionId = latestSid.ifBlank { null })
             app.wake.refresh()
         }
@@ -1652,10 +2006,13 @@ private fun ChatRoute(
             profile = viewModel.activeProfile,
             extraSessionIds = visibleIds,
             workRef = activeWorkRef,
-            dashboardId = app.pushService.signedInDashboardId(),
+            dashboardId = app.pushIdOf(at.far),
             owner = viewModel,
         )
-        if (!loading) app.voicePrefs.setLastChat(connection.savedCredentials()?.baseUrl, resolvedIds.stored, viewModel.activeProfile)
+        // What follows is the dashboard on screen's: Talk continues a chat of it, and its notifications go by
+        // session ids and work refs that another dashboard can have too.
+        if (at.far != null) return@LaunchedEffect
+        if (!loading) app.voicePrefs.setLastChat(at.link.savedCredentials()?.baseUrl, resolvedIds.stored, viewModel.activeProfile)
         // Clear delivered non-waiting notifications for this chat/workstream and tell the host it is on screen.
         app.pushNotifier.clearForChat(viewModel.activeProfile, visibleIds, workRef = activeWorkRef)
         app.liveTurnController.clearFinishedForChat(visibleIds)
@@ -1666,7 +2023,7 @@ private fun ChatRoute(
     val waitingReplies by ChatReplyHandoff.pending.collectAsStateWithLifecycle()
     LaunchedEffect(waitingReplies, viewModel, stored) {
         if (stored == null) return@LaunchedEffect
-        val reply = ChatReplyHandoff.take(stored) ?: return@LaunchedEffect
+        val reply = ChatReplyHandoff.take(at.id, stored) ?: return@LaunchedEffect
         viewModel.sendNotificationReply(reply)
     }
     // Pulse Do it / Ask words for THIS chat's composer, taken once, never sent.
@@ -1675,7 +2032,7 @@ private fun ChatRoute(
     val waitingComposer by ChatComposerHandoff.pending.collectAsStateWithLifecycle()
     LaunchedEffect(waitingComposer, loading, viewModel, stored) {
         if (stored == null || loading || waitingComposer == null) return@LaunchedEffect
-        val text = ChatComposerHandoff.take(app.dashboardRegistry.activeId(), stored) ?: return@LaunchedEffect
+        val text = ChatComposerHandoff.take(at.id, stored) ?: return@LaunchedEffect
         viewModel.onComposerChange(mergeComposerDraft(viewModel.composer.value, text))
     }
     // A share's words and files go into this new chat's composer, once.
@@ -1717,39 +2074,40 @@ private fun ChatRoute(
     } else {
         // A chat left open over a dashboard switch must not fetch from, or open for, the new one.
         val replyFiles = rememberReplyFiles(viewModel) { path, destination ->
-            fun sameDashboard() = connection.savedCredentials()?.baseUrl == viewModel.pictureOrigin()
+            fun sameDashboard() = at.link.savedCredentials()?.baseUrl == viewModel.pictureOrigin()
             sameDashboard() && viewModel.downloadGatewayFile(path, destination) && sameDashboard()
         }
         CompositionLocalProvider(LocalReplyFiles provides replyFiles) {
             ChatScreen(
                 viewModel = viewModel,
-                connection = connection,
+                connection = at.link,
                 onBack = { nav.popBackStack() },
                 onOpenChat = { targetStored, chatProfile ->
-                    nav.navigate(ChatStoredRoute.build(targetStored, chatProfile))
+                    nav.navigate(at.route(ChatStoredRoute.build(targetStored, chatProfile)))
                 },
                 answeredCall = readyCall,
                 onOpenArtifacts = { ids, folder ->
-                    nav.navigate(artifactsRoute(ids, folder, viewModel.activeProfile))
+                    nav.navigate(at.route(artifactsRoute(ids, folder, viewModel.activeProfile)))
                 },
-                botWorkStore = app.botWorkStore,
-                needsYouStore = app.needsYouStore,
+                onBrowseApps = { nav.navigate(at.route(hostedAppsRoute(it, viewModel.activeProfile))) },
+                botWorkStore = at.botWork,
+                needsYouStore = at.needsYou,
                 initialOpenWorkPanel = initialOpenWorkPanel,
                 onConsumeInitialOpenWorkPanel = onConsumeBotChatOpensWithWork,
-                onOpenBotChat = onOpenBotChat,
+                onOpenBotChat = { botProfile, openWorkPanel -> onOpenBotChat(at, botProfile, openWorkPanel) },
                 onOpenWorkstreamSession = { sessionId, chatProfile ->
-                    nav.navigate(ChatStoredRoute.build(sessionId, chatProfile))
+                    nav.navigate(at.route(ChatStoredRoute.build(sessionId, chatProfile)))
                 },
                 onOpenBotScreen = { botProfile ->
-                    nav.navigate(botScreenRoute(botProfile))
+                    nav.navigate(at.route(botScreenRoute(botProfile)))
                 },
                 onOpenGroupRoom = { roomId ->
-                    nav.navigate(groupChatsRoute(roomId))
+                    nav.navigate(at.route(groupChatsRoute(roomId)))
                 },
                 onEditBot = { botProfile ->
-                    nav.navigate(botEditorRoute(botProfile))
+                    nav.navigate(at.route(botEditorRoute(botProfile)))
                 },
-                servesBotWorkstreams = servesBotWorkstreams,
+                servesBotWorkstreams = at.capabilities().servesBotWorkstreams,
             )
         }
     }
@@ -1897,13 +2255,37 @@ internal fun matchLinkedBot(profile: String, roster: List<BotProfile>): BotProfi
 }
 
 /**
+ * Whether a Live Page shortcut's dashboard must be unlocked first: only when it is another dashboard that
+ * asks for App Lock and no call is on (the loader answers a call without switching, so it keeps its screen).
+ */
+internal fun pageShortcutWaitsForUnlock(
+    linkDashboard: String,
+    activeDashboard: String?,
+    target: Credentials?,
+    hasCall: Boolean,
+    needsUnlock: (Credentials) -> Boolean,
+): Boolean = !hasCall && linkDashboard != activeDashboard && target != null && needsUnlock(target)
+
+internal fun widgetOpenError(target: Credentials?, inCall: Boolean, lock: AppLock): String? {
+    if (target == null) return tr("Sign in to this widget's dashboard")
+    if (inCall) return tr("Finish the call before opening this widget")
+    lock.lockIfNeeded(target)
+    return null
+}
+
+internal suspend fun awaitLinkedDashboard(connection: ConduitConnection, stillActive: () -> Boolean): Boolean =
+    withTimeoutOrNull(15_000) { connection.state.first { it == SocketState.Open } } != null && stillActive()
+
+/**
  * Resolves a `conduit://bot/<profile>` link to `(botChatStoredId, canonicalProfileName)`, or null
  * when no matching bot exists or its Bot Chat could not be opened.
  */
 internal suspend fun resolveLinkedBotChat(
     connection: ConduitConnection,
     profile: String,
+    stillActive: (() -> Boolean)? = null,
 ): Pair<String, String>? {
+    if (stillActive != null && !awaitLinkedDashboard(connection, stillActive)) return null
     val roster = try {
         connection.botRoster()?.bots.orEmpty()
     } catch (e: CancellationException) {
@@ -1912,9 +2294,13 @@ internal suspend fun resolveLinkedBotChat(
         emptyList()
     }
     val bot = matchLinkedBot(profile, roster) ?: return null
+    if (stillActive?.invoke() == false) return null
     val gateway = object : BotChatGateway {
         override suspend fun find(profile: String) = connection.findBotChatSession(profile)
-        override suspend fun create(profile: String) = connection.createBotChat(profile)
+        override suspend fun create(profile: String): String? {
+            check(stillActive?.invoke() != false) { "The dashboard changed" }
+            return connection.createBotChat(profile)
+        }
     }
     val storedId = try {
         BotChatOpener(gateway).open(bot).getOrNull()
@@ -2063,6 +2449,9 @@ private fun artifactsRoute(sessionIds: List<String>, folder: String?, profile: S
     "artifacts?$ARG_SESSIONS=${Uri.encode(sessionIds.joinToString(","))}" +
         "&$ARG_FOLDER=${Uri.encode(folder.orEmpty())}&$ARG_PROFILE=${Uri.encode(profile.orEmpty())}"
 
+private fun hostedAppsRoute(suggested: List<String>, profile: String?): String =
+    "hosted-apps?$ARG_SUGGESTED=${Uri.encode(suggested.joinToString(","))}&$ARG_PROFILE=${Uri.encode(profile.orEmpty())}"
+
 private fun projectChatRoute(cwd: String, profile: String?): String =
     "project-chat?$ARG_CWD=${Uri.encode(cwd)}&$ARG_PROFILE=${Uri.encode(profile.orEmpty())}"
 
@@ -2108,10 +2497,17 @@ internal fun roomTapRoute(tap: PushTap): String? {
     return groupChatsRoute(roomId)
 }
 
+/** [route] on the combined dashboard [dashboardId], open in place. */
+internal fun farRoute(dashboardId: String, route: String): String = "far/${Uri.encode(dashboardId)}/$route"
+
+private const val ARG_DASHBOARD = "dashboard"
+private const val FAR_PATTERN = "far/{$ARG_DASHBOARD}/"
+private const val FAR_REOPEN_MS = 8_000L
 private const val ARG_SETTINGS = "settings"
 private const val ARG_PATH = "path"
 private const val ARG_SESSIONS = "sessions"
 private const val ARG_FOLDER = "folder"
+private const val ARG_SUGGESTED = "suggested"
 private const val ARG_NAME = "name"
 private const val ARG_ROOM = "room"
 
@@ -2133,26 +2529,57 @@ private const val ARG_PROFILE = ChatStoredRoute.ARG_PROFILE
 private const val ROUTE_CHAT_NEW_PROFILED = "chat/new?$ARG_PROFILE={$ARG_PROFILE}"
 private const val ROUTE_WORKSPACE = "workspace?$ARG_PATH={$ARG_PATH}&$ARG_PROFILE={$ARG_PROFILE}"
 private const val ROUTE_ARTIFACTS = "artifacts?$ARG_SESSIONS={$ARG_SESSIONS}&$ARG_FOLDER={$ARG_FOLDER}&$ARG_PROFILE={$ARG_PROFILE}"
+private const val ROUTE_HOSTED_APPS = "hosted-apps?$ARG_SUGGESTED={$ARG_SUGGESTED}&$ARG_PROFILE={$ARG_PROFILE}"
 private const val ROUTE_CHAT_IN_FOLDER = "project-chat?$ARG_CWD={$ARG_CWD}&$ARG_PROFILE={$ARG_PROFILE}"
 private const val ROUTE_BOT_EDITOR = "bot-editor/{$ARG_PROFILE}"
 private const val ROUTE_BOT_WORK_SETTINGS = "bot-work-settings/{$ARG_PROFILE}?$ARG_NAME={$ARG_NAME}"
 private const val ROUTE_WORK_WATCH_MODEL = "bot-work-watch-model/{$ARG_PROFILE}"
 private const val ROUTE_BOT_SCREEN = "bot-screen/{$ARG_PROFILE}"
-private fun chatViewModelFactory(create: () -> ChatViewModel) =
-    viewModelFactory { initializer { create() } }
+private fun signInVmFactory(app: ConduitApp, connection: ConduitConnection, startEmpty: Boolean) = viewModelFactory {
+    initializer {
+        SignInViewModel(
+            connection, OkHttpDashboardAuthSource(app.httpClient), app.credentialStore, app.chatCache,
+            biometricsAvailable = BiometricAuth.isAvailable(app), startEmptyForNewDashboard = startEmpty,
+        )
+    }
+}
+
+/** Keep the live turn and its queued sends together when the assistant outlasts this route. */
+internal class RouteChat(private val store: ViewModelStore, create: () -> ChatViewModel) : ViewModel() {
+    val chat = ViewModelProvider(store, viewModelFactory {
+        initializer { create().also { it.restoreBubbleDraft() } }
+    })[ChatViewModel::class.java]
+
+    override fun onCleared() {
+        if (!AssistantActivity.takeChatStore(chat, store)) store.clear()
+    }
+}
+
+internal fun chatViewModelFactory(store: () -> ViewModelStore? = { null }, create: () -> ChatViewModel) =
+    viewModelFactory { initializer { RouteChat(store() ?: ViewModelStore(), create) } }
 
 internal fun recordModelSwitch(context: Context, event: ChatNotificationEvent.ModelSwitched) {
     val picks = ModelPickerPrefs.loadQuickPicks(context, event.dashboardId)
     ModelPickerPrefs.saveQuickPicks(context, event.dashboardId, picks.recordSwitch(event.to, event.from))
 }
 
-internal fun handleChatNotification(app: ConduitApp, event: ChatNotificationEvent) {
+/**
+ * [far]: the combined dashboard the chat is open on in place. The notifications and live turns here are the dashboard
+ * on screen's, which can have the same session ids and work refs, so a chat elsewhere leaves them alone.
+ */
+internal fun handleChatNotification(app: ConduitApp, event: ChatNotificationEvent, far: KeptDashboard? = null) {
+    // A resume that lists no approval says nothing of a workstream's, so the next read of the list decides those.
+    if (event is ChatNotificationEvent.ApprovalSettled && !event.passiveResume) {
+        (far?.needsYou ?: app.needsYouStore).dropApproval(event.sessionIds, event.profile)
+    }
+    if (far != null && event !is ChatNotificationEvent.ModelSwitched) return
+    val work = app.botWorkStore
     when (event) {
         is ChatNotificationEvent.ApprovalSettled -> app.pushNotifier.clearApproval(
             profile = event.profile,
             sessionIds = event.sessionIds,
             // Passive resume must not clear host-only workstream approvals (#145).
-            workRef = if (event.passiveResume) null else chatWorkRef(app, event.profile, event.sessionIds),
+            workRef = if (event.passiveResume) null else chatWorkRef(work, event.profile, event.sessionIds),
             requestId = event.requestId,
             excludeWorkstreams = event.passiveResume,
         )
@@ -2162,7 +2589,7 @@ internal fun handleChatNotification(app: ConduitApp, event: ChatNotificationEven
             app.pushNotifier.clearForChat(
                 profile = event.profile,
                 sessionIds = event.sessionIds,
-                workRef = chatWorkRef(app, event.profile, event.sessionIds),
+                workRef = chatWorkRef(work, event.profile, event.sessionIds),
                 includeWaiting = true,
             )
             app.liveTurnController.clearForChat(event.sessionIds)
@@ -2181,7 +2608,7 @@ internal fun handleChatNotification(app: ConduitApp, event: ChatNotificationEven
     }
 }
 
-private fun chatWorkRef(app: ConduitApp, profile: String, sessionIds: Set<String>): String? =
-    ChatWorkstreamsLogic.resolveActiveWorkstream(app.botWorkStore.state.value, sessionIds, profile)?.second?.ref
+private fun chatWorkRef(work: BotWorkStore, profile: String, sessionIds: Set<String>): String? =
+    ChatWorkstreamsLogic.resolveActiveWorkstream(work.state.value, sessionIds, profile)?.second?.ref
 
 private const val ROUTE_GROUP_CHATS = "groups?$ARG_ROOM={$ARG_ROOM}"

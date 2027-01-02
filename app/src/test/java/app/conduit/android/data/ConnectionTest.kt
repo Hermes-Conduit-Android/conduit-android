@@ -1,16 +1,20 @@
 package app.conduit.android.data
 
+import app.conduit.android.launch.AgentWidgetPrompt
+import app.conduit.android.launch.AgentWidgetRefresh
 import app.conduit.android.net.AuthError
 import app.conduit.android.net.AuthMode
 import app.conduit.android.net.DashboardHttpException
 import app.conduit.android.net.RpcError
 import app.conduit.android.net.RpcSocketClosedException
 import app.conduit.android.net.SocketState
+import app.conduit.android.net.dashboardErrorMessage
 import app.conduit.android.proto.Approval
 import app.conduit.android.proto.ApprovalRespondOutcome
 import app.conduit.android.proto.BotMode
 import app.conduit.android.proto.ClarifyOutcome
 import app.conduit.android.proto.ConnectionAnswer
+import app.conduit.android.proto.SessionControlAction
 import app.conduit.android.proto.Parse
 import app.conduit.android.proto.ReactionTarget
 import app.conduit.android.proto.RedirectOutcome
@@ -23,7 +27,9 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
@@ -31,17 +37,21 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.TestCoroutineScheduler
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import okhttp3.OkHttpClient
 import okhttp3.Response
 import okhttp3.WebSocket
@@ -169,10 +179,12 @@ class ConnectionTest {
         delays: (Int) -> Long = { 10 },
         quietReturnWindowMs: Long = 10_000,
         installationId: String = "",
+        sessionListTimeoutMs: Long = 30_000,
     ): Connection =
         Connection(
             store, client, scope, delays,
             quietReturnWindowMs = quietReturnWindowMs,
+            sessionListTimeoutMs = sessionListTimeoutMs,
             installationId = installationId,
             deviceName = "Pixel 8",
             appVersion = "0.1.0",
@@ -512,6 +524,40 @@ class ConnectionTest {
     }
 
     @Test
+    fun `any profile's chats list with their visible unread, and an older host's own profile still does`() = runBlocking {
+        val listener = FakeServer { frame ->
+            val id = frame["id"]
+            if (frame["method"].toString() == "\"session.list\"") {
+                """{"jsonrpc":"2.0","id":$id,"result":{"sessions":[{"id":"old","title":"Old","last_active":5},{"id":"run","source":"cron","last_active":9}]}}"""
+            } else {
+                """{"jsonrpc":"2.0","id":$id,"result":{}}"""
+            }
+        }
+        var older = false
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.requestUrl!!.encodedPath
+                return when {
+                    path.startsWith("/api/ws") -> MockResponse().withWebSocketUpgrade(listener)
+                    older -> MockResponse().setResponseCode(404)
+                    path == "/api/plugins/conduit_push/sessions/last-visible" -> MockResponse().setBody("""{"ok":true,"sessions":{"chat":10}}""")
+                    path != "/api/profiles/sessions" -> MockResponse().setResponseCode(404)
+                    else -> MockResponse().setBody(
+                        """{"sessions":[{"id":"chat","profile":"research","message_count":3,"last_active":30,"last_read_at":20,"unread":true}]}""",
+                    )
+                }
+            }
+        }
+        val conn = connection()
+        conn.signIn(tokenCreds())
+        assertEquals("only hidden work came after the read", false, conn.profileChats("research", 50).single().unread)
+
+        older = true
+        assertEquals(listOf("old"), conn.profileChats("default", 50).map { it.id })
+        assertEquals(404, (runCatching { conn.profileChats("research", 50) }.exceptionOrNull() as DashboardHttpException).status)
+    }
+
+    @Test
     fun `hidden row answers apply only to their own profile and listing`() = runBlocking {
         val listener = FakeServer(respond = autoRespond())
         val started = CompletableDeferred<Unit>()
@@ -622,6 +668,263 @@ class ConnectionTest {
         assertEquals("exclude", cron.queryParameter("archived"))
         assertEquals("recent", cron.queryParameter("order"))
         assertNull(cron.queryParameter("exclude_sources"))
+    }
+
+    /** Serves [chats] (newest first) as Hermes pages them: each page also carries the pinned ones past it. */
+    private inner class ChatHost(var chats: List<String>, var pinned: Set<String> = emptySet(), val saysTotal: Boolean = true) {
+        val offsets = CopyOnWriteArrayList<Int>()
+        /** Runs before a page is answered. */
+        var onPage: (Int) -> Unit = {}
+        var failsFrom = Int.MAX_VALUE
+        /** Hermes couldn't read the store: 200, with no chats and the reason. */
+        var unreadableFrom = Int.MAX_VALUE
+        /** An older host cuts the page first and then drops these rows from it. */
+        var dropped = emptySet<String>()
+        /** How long a page takes to answer. */
+        var delayFor: (Int) -> Long = { 0 }
+        /** Refuses a delete, as a host that lost the race would. */
+        var refuseDelete = false
+
+        init {
+            val listener = FakeServer(respond = autoRespond())
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    val url = request.requestUrl!!
+                    return when {
+                        url.encodedPath == "/api/ws" -> MockResponse().withWebSocketUpgrade(listener)
+                        url.encodedPath.startsWith("/api/sessions/") ->
+                            if (refuseDelete && request.method == "DELETE") MockResponse().setResponseCode(500)
+                            else MockResponse().setBody("{}")
+                        url.encodedPath != "/api/profiles/sessions" -> MockResponse().setResponseCode(404)
+                        url.queryParameter("source") == "cron" -> MockResponse().setBody("""{"sessions":[]}""")
+                        else -> page(url.queryParameter("offset")!!.toInt(), url.queryParameter("limit")!!.toInt())
+                    }
+                }
+            }
+        }
+
+        private fun page(offset: Int, limit: Int): MockResponse =
+            answer(offset, limit).setHeadersDelay(delayFor(offset), TimeUnit.MILLISECONDS)
+
+        private fun answer(offset: Int, limit: Int): MockResponse {
+            offsets += offset
+            onPage(offset)
+            if (offset >= failsFrom) return MockResponse().setResponseCode(500)
+            if (offset >= unreadableFrom) {
+                return MockResponse().setBody("""{"sessions":[],"total":0,"errors":[{"profile":"default","error":"Could not read the session store."}]}""")
+            }
+            val rows = (chats.drop(offset).take(limit) - dropped) + chats.drop(offset + limit).filter { it in pinned }
+            val total = if (saysTotal) ",\"total\":${chats.size}" else ""
+            return MockResponse().setBody(
+                rows.joinToString(",", "{\"sessions\":[", "]$total}") {
+                    """{"id":"$it","profile":"default","message_count":1,"last_active":5,"pinned":${it in pinned}}"""
+                },
+            )
+        }
+
+        /** The offsets one more read asks for. */
+        suspend fun read(conn: Connection): Pair<List<String>, List<Int>> {
+            offsets.clear()
+            return conn.sessions().map { it.id } to offsets.toList()
+        }
+    }
+
+    private fun chatIds(count: Int) = List(count) { "c$it" }
+
+    @Test
+    fun `every chat is listed, up to the short page that ends the list`() = runBlocking {
+        val host = ChatHost(chatIds(1_050), saysTotal = false)
+        val conn = connection()
+        conn.signIn(tokenCreds())
+        assertEquals(chatIds(1_050) to listOf(0, 200, 400, 600, 800, 1_000), host.read(conn))
+
+        host.chats = chatIds(150)
+        assertEquals(chatIds(150) to listOf(0), host.read(conn))
+    }
+
+    @Test
+    fun `a page short of rows the host dropped doesn't end the list while it counts more`() = runBlocking {
+        val host = ChatHost(chatIds(500)).apply { dropped = setOf("c7", "c450") }
+        val conn = connection()
+        conn.signIn(tokenCreds())
+        assertEquals((chatIds(500) - host.dropped) to listOf(0, 200, 400), host.read(conn))
+    }
+
+    @Test
+    fun `the walk of the chats gives up after 25 pages`() = runBlocking {
+        val host = ChatHost(chatIds(5_300))
+        val conn = connection()
+        conn.signIn(tokenCreds())
+        val (listed, offsets) = host.read(conn)
+        assertEquals(chatIds(5_000), listed)
+        assertEquals(25, offsets.size)
+
+        host.chats = listOf("new") + host.chats
+        assertEquals((listOf("new") + chatIds(4_999)) to listOf(0), host.read(conn))
+        conn.forgetWholeChatList()
+        host.failsFrom = 200
+        assertEquals((listOf("new") + chatIds(4_999)) to listOf(0, 200), host.read(conn))
+    }
+
+    @Test
+    fun `a list that shrinks below a page and grows again is read whole`() = runBlocking {
+        val host = ChatHost(chatIds(500))
+        val conn = connection()
+        conn.signIn(tokenCreds())
+        assertEquals(chatIds(500), host.read(conn).first)
+        // The list shrinks below one page.
+        host.chats = chatIds(100)
+        assertEquals(chatIds(100) to listOf(0), host.read(conn))
+        // Then grows past a page again, with new chats on the first page.
+        host.chats = (1..200).map { "n$it" } + chatIds(100) + (1..400).map { "m$it" }
+        assertEquals(host.chats to listOf(0, 200, 400, 600), host.read(conn))
+    }
+
+    @Test
+    fun `after a whole walk only the newest page is read, until a chat past it changes`() = runBlocking {
+        val everyPage = listOf(0, 200, 400)
+        val host = ChatHost(chatIds(500), pinned = setOf("c480"))
+        val conn = connection()
+        conn.signIn(tokenCreds())
+        assertEquals(everyPage, host.read(conn).second)
+
+        // A new chat, and an old one used again.
+        host.chats = listOf("new", "c450") + (chatIds(500) - "c450")
+        val (listed, offsets) = host.read(conn)
+        assertEquals(listOf(0), offsets)
+        assertEquals(host.chats.toSet(), listed.toSet())
+        assertEquals(501, listed.size)
+
+        // Deleted elsewhere, also when a new chat keeps the count the same.
+        host.chats = host.chats - "c400"
+        assertEquals(everyPage, host.read(conn).second)
+        host.chats = listOf("newer") + (host.chats - "c401")
+        assertEquals(host.chats.toSet() to everyPage, host.read(conn).let { it.first.toSet() to it.second })
+
+        // Unpinned elsewhere.
+        host.pinned = emptySet()
+        assertEquals(everyPage, host.read(conn).second)
+
+        // Changed here: one on the newest page comes with it, one past it doesn't.
+        conn.renameSession("c3", "Renamed")
+        assertEquals(listOf(0), host.read(conn).second)
+        conn.renameSession("c300", "Renamed")
+        assertEquals(everyPage, host.read(conn).second)
+        conn.setUnread("c301", unread = true, profile = "default")
+        assertEquals(everyPage, host.read(conn).second)
+        conn.setUnread("bot-chat", unread = false, profile = "research")
+        assertEquals(listOf(0), host.read(conn).second)
+
+        conn.forgetWholeChatList()
+        // Pull to refresh again while that walk is still going: it doesn't serve the refresh.
+        host.onPage = { if (it == 200) conn.forgetWholeChatList() }
+        assertEquals(everyPage, host.read(conn).second)
+        host.onPage = {}
+        assertEquals(everyPage, host.read(conn).second)
+        assertEquals(listOf(0), host.read(conn).second)
+    }
+
+    @Test
+    fun `a page that fails keeps the chats before it, and the next read walks again`() = runBlocking {
+        val host = ChatHost(chatIds(500)).apply { failsFrom = 400 }
+        val conn = connection()
+        conn.signIn(tokenCreds())
+        assertEquals(chatIds(400), host.read(conn).first)
+        host.failsFrom = Int.MAX_VALUE
+        host.unreadableFrom = 200
+        assertEquals(chatIds(200) to listOf(0, 200), host.read(conn))
+        host.unreadableFrom = 0
+        assertEquals("Could not read the session store.", runCatching { host.read(conn) }.exceptionOrNull()?.message)
+        host.unreadableFrom = Int.MAX_VALUE
+        assertEquals(chatIds(500) to listOf(0, 200, 400), host.read(conn))
+
+        // With a whole list known, a failed walk leaves none of it out, and isn't taken for a whole one.
+        conn.forgetWholeChatList()
+        host.failsFrom = 200
+        repeat(2) { assertEquals(chatIds(500) to listOf(0, 200), host.read(conn)) }
+        // One deleted here stays away, however often the walk fails.
+        conn.deleteSession("c450", "default")
+        host.chats = host.chats - "c450"
+        repeat(2) { assertEquals(host.chats to listOf(0, 200), host.read(conn)) }
+    }
+
+    @Test
+    fun `a chat archived here and restored elsewhere comes back on a whole walk`() = runBlocking {
+        val host = ChatHost(chatIds(500))
+        val conn = connection()
+        conn.signIn(tokenCreds())
+        assertEquals(chatIds(500), host.read(conn).first)
+        conn.setArchived("c450", archived = true, profile = "default")
+        host.chats = host.chats - "c450"
+        assertEquals(chatIds(500) - "c450", host.read(conn).first)
+        // Restored on another device.
+        host.chats = chatIds(500)
+        assertEquals(chatIds(500), host.read(conn).first)
+        // A walk that fails now keeps it.
+        conn.forgetWholeChatList()
+        host.failsFrom = 200
+        assertEquals(chatIds(500) to listOf(0, 200), host.read(conn))
+    }
+
+    @Test
+    fun `a chat deleted while a whole walk runs is left out of its result`() = runBlocking {
+        val host = ChatHost(chatIds(500))
+        val conn = connection()
+        conn.signIn(tokenCreds())
+        host.onPage = { if (it == 0) runBlocking { conn.deleteSession("c450", "default") } }
+        assertEquals(chatIds(500) - "c450", host.read(conn).first)
+    }
+
+    @Test
+    fun `a refused delete keeps the chat in the list when the walk fails`() = runBlocking {
+        val host = ChatHost(chatIds(500))
+        val conn = connection()
+        conn.signIn(tokenCreds())
+        assertEquals(chatIds(500), host.read(conn).first)
+        host.refuseDelete = true
+        assertTrue(runCatching { conn.deleteSession("c450", "default") }.isFailure)
+        host.failsFrom = 200
+        assertEquals(chatIds(500) to listOf(0, 200), host.read(conn))
+    }
+
+    @Test
+    fun `a chat deleted while the walk runs stays out of a failed walk's rows`() = runBlocking {
+        val host = ChatHost(chatIds(500))
+        val conn = connection()
+        conn.signIn(tokenCreds())
+        assertEquals(chatIds(500), host.read(conn).first)
+        host.failsFrom = 200
+        host.onPage = { if (it == 0) runBlocking { conn.deleteSession("c450", "default") } }
+        assertEquals((chatIds(500) - "c450") to listOf(0, 200), host.read(conn))
+    }
+
+    @Test
+    fun `a page that takes past its time is a failed page, not the end of the list`() = runBlocking {
+        val host = ChatHost(chatIds(500)).apply { delayFor = { offset -> if (offset == 200) 2_000 else 0 } }
+        val conn = connection(sessionListTimeoutMs = 500)
+        conn.signIn(tokenCreds())
+        // The second page takes too long: the chats before it stay, and the walk isn't taken for a whole one.
+        assertEquals(chatIds(200) to listOf(0, 200), host.read(conn))
+        // The first page takes too long: the read fails.
+        host.delayFor = { 2_000 }
+        assertTrue(runCatching { host.read(conn) }.isFailure)
+    }
+
+    @Test
+    fun `a bot's last reply is found behind hundreds of tool rows`() = runBlocking {
+        val rows = listOf("""{"id":1,"role":"assistant","content":"Starting now."}""") +
+            (2..900).map { """{"id":$it,"role":"tool","tool_call_id":"t$it","content":"ok"}""" }
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.path?.startsWith("/api/ws") == true) return MockResponse().withWebSocketUpgrade(FakeServer(respond = autoRespond()))
+                val offset = request.requestUrl!!.queryParameter("offset")!!.toInt()
+                val page = rows.dropLast(offset).takeLast(request.requestUrl!!.queryParameter("limit")!!.toInt())
+                return MockResponse().setBody("""{"messages":$page,"pagination":{"order":"latest"}}""")
+            }
+        }
+        val conn = connection()
+        conn.signIn(tokenCreds())
+        assertEquals("Starting now.", app.conduit.android.launch.ShortcutSendRuntime.lastReply(conn, "s1", "default")?.text)
     }
 
     @Test
@@ -786,6 +1089,36 @@ class ConnectionTest {
         // The dashboard's own profile sends none, as before.
         assertNull(params["profile"]?.jsonPrimitive?.contentOrNull)
     }
+
+    /** Runs [call] twice on a host that holds [method]: answered just before [limitMs], and never. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun assertWaits(method: String, limitMs: Long, call: suspend Connection.() -> Unit) = runBlocking {
+        val held = Channel<JsonObject>(Channel.UNLIMITED)
+        val listener = FakeServer { frame ->
+            if (frame["method"]?.jsonPrimitive?.contentOrNull == method) null.also { held.trySend(frame) } else autoRespond()(frame)
+        }
+        enqueueWs(listener)
+        val clock = TestCoroutineScheduler()
+        val conn = Connection(store, client, scope, rpcTimeoutClock = UnconfinedTestDispatcher(clock)).also { connections += it }
+        conn.signIn(tokenCreds())
+        suspend fun failureAfter(waitMs: Long): Throwable? = withTimeout(5_000) {
+            // Undispatched, so the limit is running before the clock moves.
+            val result = scope.async(start = CoroutineStart.UNDISPATCHED) { runCatching { conn.call() } }
+            val frame = held.receive()
+            clock.advanceTimeBy(waitMs)
+            listener.awaitSocket().send("""{"jsonrpc":"2.0","id":${frame["id"]},"result":{}}""")
+            result.await().exceptionOrNull()
+        }
+
+        assertNull(failureAfter(limitMs - 1_000))
+        assertTrue(failureAfter(limitMs + 1_000) is TimeoutCancellationException)
+    }
+
+    @Test
+    fun `a send waits three minutes for a busy host`() = assertWaits("prompt.submit", 180_000) { send("live", "hello") }
+
+    @Test
+    fun `a resume waits a minute for a long transcript`() = assertWaits("session.resume", 60_000) { resume("stored") }
 
     @Test
     fun `resume sends the chat's own profile when it is not the dashboard's`() = runBlocking {
@@ -3415,6 +3748,26 @@ class ConnectionTest {
         assertEquals(SocketState.Open, conn.state.value)
     }
 
+    @Test
+    fun `a room file goes to the signed-in dashboard's plugin`() = runBlocking {
+        val sent = CopyOnWriteArrayList<String>()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.path.orEmpty().startsWith("/api/ws")) return MockResponse().withWebSocketUpgrade(FakeServer(respond = autoRespond("{}")))
+                if (!request.path.orEmpty().startsWith(RoomFiles.PATH)) return MockResponse().setBody("{}")
+                sent += "${request.method} ${request.path} ${request.body.readUtf8()}"
+                return MockResponse().setBody("""{"ok":true,"ref_text":"@file:/h/a.txt"}""")
+            }
+        }
+        val conn = connection()
+        conn.signIn(tokenCreds())
+        val file = java.io.File.createTempFile("room", ".txt").apply { writeText("hello"); deleteOnExit() }
+        val attachment = Attachment("1", "a.txt", file.toURI().toString(), "text/plain", AttachmentKind.Document)
+
+        assertEquals("@file:/h/a.txt\n\nlook", RoomFilesClient(conn.roomFileRequest()).messageText("look", listOf(attachment)))
+        assertEquals(listOf("POST ${RoomFiles.PATH} {\"name\":\"a.txt\",\"data_base64\":\"aGVsbG8=\"}"), sent)
+    }
+
     /** A signed-in host with the file routes: [attached] answers `file.attach`, [calls] keeps what the file routes hear. */
     private inner class UploadHost(
         attached: String,
@@ -3613,6 +3966,29 @@ class ConnectionTest {
     }
 
     @Test
+    fun `the dock's read and actions name the live chat`() = runBlocking {
+        val listener = FakeServer(respond = autoRespond("""{"session_id":"live-9","resumed":"stored-9","messages":[],"control":{"goal":{"title":"Ship it"}}}"""))
+        enqueueWs(listener)
+        val conn = connection()
+        conn.signIn(tokenCreds())
+        conn.resume("stored-9", "work")
+
+        assertEquals("Ship it", conn.sessionControl("stored-9")?.goal?.title)
+        conn.runSessionControl("stored-9", SessionControlAction.LoopStop)
+        conn.runSessionControl("stored-9", SessionControlAction.SubgoalRemove, 2)
+
+        assertEquals(
+            listOf(
+                """session.control.read {"session_id":"live-9","profile":"work"}""",
+                """session.control {"session_id":"live-9","action":"loop.stop","profile":"work"}""",
+                """session.control {"session_id":"live-9","action":"subgoal.remove","args":{"index":2},"profile":"work"}""",
+            ),
+            listener.jsonFrames.filter { it["method"]?.jsonPrimitive?.contentOrNull.orEmpty().startsWith("session.control") }
+                .map { "${it["method"]!!.jsonPrimitive.content} ${it["params"]}" },
+        )
+    }
+
+    @Test
     fun `display install sudo server request records pending state, responds, and handles cancel`() = runBlocking {
         val listener = FakeServer(respond = autoRespond())
         enqueueWs(listener)
@@ -3781,6 +4157,28 @@ class ConnectionTest {
 
         conn.send("e7d5f071", "fresh prompt", expectedGeneration = genB)
         assertEquals(1, secondWs.jsonFrames.count { it["method"]?.jsonPrimitive?.contentOrNull == "prompt.submit" })
+    }
+
+    @Test
+    fun `vault calls name their profile and go only to their own dashboard while it is in use`() = runBlocking {
+        val ws = FakeServer(respond = autoRespond("""{"id":"n1"}"""))
+        enqueueWs(ws)
+        val conn = connection()
+        conn.signIn(tokenCreds().copy(profile = "work"))
+        fun vaultCalls() = ws.jsonFrames.filter { it["method"]?.jsonPrimitive?.contentOrNull?.startsWith("vault.") == true }
+
+        conn.credentialVault(baseUrl(), "work", null).unlock("keywarden", "made up")
+        assertEquals("""{"name":"keywarden","password":"made up","profile":"work"}""", vaultCalls().single()["params"].toString())
+
+        // Another profile's or dashboard's page: refused before anything typed is sent.
+        listOf(baseUrl() to "default", "https://other.example" to "work").forEach { (dashboard, profile) ->
+            assertTrue(runCatching { conn.credentialVault(dashboard, profile, null).unlock("keywarden", "made up") }.isFailure)
+        }
+        conn.switchProfile(tokenCreds())
+        assertTrue(runCatching { conn.credentialVault(baseUrl(), "work", null).unlock("keywarden", "made up") }.isFailure)
+        assertEquals(1, vaultCalls().size)
+        conn.credentialVault(baseUrl(), "default", null).lock("keywarden")
+        assertEquals("""{"name":"keywarden","profile":"default"}""", vaultCalls().last()["params"].toString())
     }
 
     @Test
@@ -4484,6 +4882,14 @@ class ConnectionTest {
     }
 
     @Test
+    fun `pages name the default profile too, as a dashboard may have been started with another`() = runBlocking {
+        store.save(tokenCreds())
+        server.enqueue(MockResponse().setBody("""{"pages":[]}"""))
+        connection().pagesApi("default").list()
+        assertEquals("/api/plugins/conduit_push/pages?profile=default", server.takeRequest().path)
+    }
+
+    @Test
     fun `a page's saves keep their own dashboard's profile parameter after a switch`() = runBlocking {
         store.save(tokenCreds())
         val conn = connection()
@@ -4536,7 +4942,229 @@ class ConnectionTest {
         assertEquals(NotifierPluginCapabilities.State.Unknown, conn.refreshPluginCapabilities().state)
     }
 
+    @Test
+    fun `signIn with bearer refresh saves rotated tokens once and keeps registry creation ownership`() = runBlocking {
+        val listener = FakeServer(respond = autoRespond())
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.requestUrl!!.encodedPath
+                return when {
+                    path == "/auth/native/refresh" -> MockResponse().setBody(
+                        """{"access_token":"fresh-at","refresh_token":"fresh-rt","expires_at":4100000000,"provider":"self-hosted"}""",
+                    )
+                    path == "/api/auth/ws-ticket" -> MockResponse().setBody("""{"ticket":"t-1"}""")
+                    path.startsWith("/api/ws") -> MockResponse().withWebSocketUpgrade(listener)
+                    else -> MockResponse().setBody("""{"ok":true}""")
+                }
+            }
+        }
+        val registry = DashboardRegistry(InMemoryRegistryStorage())
+        val regStore = RegistryCredentialStore(InMemoryCredentialStore(), registry)
+        val baseline = registry.creationSequence()
+        val conn = Connection(regStore, client, scope).also { connections += it }
+
+        conn.signIn(
+            Credentials(
+                baseUrl = baseUrl(),
+                mode = AuthMode.Bearer("expired-at", "old-rt", 1L, "self-hosted", "dnny44"),
+            ),
+        )
+
+        val savedMode = regStore.load()?.mode as? AuthMode.Bearer
+        assertEquals("fresh-at", savedMode?.accessToken)
+        assertEquals("fresh-rt", savedMode?.refreshToken)
+        registry.renameIfUnique(baseUrl(), "Kitchen Mac", createdAfter = baseline)
+        assertEquals("Kitchen Mac", registry.find(baseUrl())?.name)
+    }
+
     companion object {
         const val GATEWAY_READY = """{"jsonrpc":"2.0","method":"event","params":{"type":"gateway.ready"}}"""
+    }
+
+    @Test
+    fun `a widget refresh runs in a hidden chat and a button's prompt in a listed one`() = runBlocking {
+        val ws = FakeServer(respond = autoRespond("""{"session_id":"live","stored_session_id":"stored"}"""))
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.path?.startsWith("/api/ws") == true -> MockResponse().withWebSocketUpgrade(ws)
+                request.path?.startsWith("/api/sessions/stored/messages") == true ->
+                    MockResponse().setBody("""{"messages":[{"id":1,"role":"user","content":"q"},{"id":2,"role":"assistant","content":"73.2"}]}""")
+                else -> MockResponse().setBody("{}")
+            }
+        }
+        val conn = connection()
+        conn.signIn(tokenCreds())
+        for ((title, hidden) in listOf("Weight" to true, "" to false)) {
+            assertEquals("73.2", AgentWidgetPrompt.runFull(conn, baseUrl(), "q", "default", title, 5_000, hidden) { true })
+        }
+        val created = ws.jsonFrames.filter { it["method"]?.jsonPrimitive?.contentOrNull == "session.create" }
+        assertEquals(listOf(true, null), created.map { it["params"]?.jsonObject?.get("hidden")?.jsonPrimitive?.booleanOrNull })
+        // A widget named "Bot Chat" must not become the bot's own chat, which Hermes finds by that title.
+        val named = ws.jsonFrames.filter { it["method"]?.jsonPrimitive?.contentOrNull == "session.title" }
+        assertEquals(listOf("Widget: Weight", "Widget"), named.map { it["params"]?.jsonObject?.get("title")?.jsonPrimitive?.contentOrNull })
+    }
+
+    @Test
+    fun `a widget waits for the final reply, not what the agent says before a tool call`() = runBlocking {
+        val asked = """{"id":1,"role":"user","content":"q"}"""
+        val calling = """{"id":2,"role":"assistant","content":"Let me check the scale.","tool_calls":[{"id":"c1","function":{"name":"terminal","arguments":"{}"}}]}"""
+        val result = """{"id":3,"role":"tool","tool_call_id":"c1","content":"73.2"}"""
+        val replied = """{"id":4,"role":"assistant","content":"73.2 kg"}"""
+        val failed = """{"id":4,"role":"assistant","content":"Your request was not processed.","display_kind":"failed_turn"}"""
+        val polls = ArrayDeque(
+            listOf(listOf(asked), listOf(asked, calling), listOf(asked, calling, result), listOf(asked, calling, result, replied), listOf(asked, failed), listOf(asked, failed)),
+        )
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse =
+                if (request.path?.startsWith("/api/ws") == true) MockResponse().withWebSocketUpgrade(FakeServer(respond = autoRespond()))
+                else MockResponse().setBody("""{"messages":${polls.removeFirst()}}""")
+        }
+        val conn = connection()
+        conn.signIn(tokenCreds())
+        val replies = List(4) { AgentWidgetPrompt.lastReply(conn, "s1", "default", baseUrl()) }
+        assertEquals(listOf(null, null, null, "73.2 kg"), replies)
+        // A turn that failed is no value for a widget, but the person who tapped a button reads about it.
+        assertNull(AgentWidgetPrompt.lastReply(conn, "s1", "default", baseUrl()))
+        assertEquals("Your request was not processed.", AgentWidgetPrompt.lastReply(conn, "s1", "default", baseUrl(), failureNotice = true))
+    }
+
+    @Test
+    fun `a note after the final reply doesn't hide it, but a new turn does`() = runBlocking {
+        val replied = """{"id":1,"role":"assistant","content":"73.2 kg"}"""
+        val modelSwitch = "[System: The active model for this chat has changed to gpt-x via provider openai.]"
+        val rows = ArrayDeque(
+            listOf(
+                """{"id":2,"role":"user","content":"Backup finished","display_kind":"internal_notification"}""",
+                """{"id":2,"role":"user","content":"$modelSwitch","display_kind":"model_switch"}""",
+                """{"id":2,"role":"user","content":"$modelSwitch"}""",
+                """{"id":2,"role":"user","content":"$modelSwitch","display_kind":"hidden"}""",
+                """{"id":2,"role":"user","content":"[System: The user has cleared the personality overlay. From this point forward, respond in your normal default style.]"}""",
+                """{"id":2,"role":"user","content":"[System: The user has changed the assistant's personality. From this point forward, adopt the following persona and respond accordingly: Kind]"}""",
+                """{"id":2,"role":"user","content":"The build is done","display_kind":"process_complete","display_metadata":{"completion_note":["p1"]}}""",
+                """{"id":2,"role":"user","content":"The build is done","display_kind":"process_complete"}""",
+                """{"id":2,"role":"user","content":"$modelSwitch\n\nAnd yesterday?","display_kind":"hidden"}""",
+                """{"id":2,"role":"user","content":"[System: Your previous response was truncated by the output length limit. Continue exactly where you left off.]"}""",
+                """{"id":2,"role":"user","content":"[System: Continue now.]","display_kind":"hidden"}""",
+                """{"id":2,"role":"user","content":"And yesterday?"}""",
+            ),
+        )
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse =
+                if (request.path?.startsWith("/api/ws") == true) MockResponse().withWebSocketUpgrade(FakeServer(respond = autoRespond()))
+                else MockResponse().setBody("""{"messages":[$replied,${rows.removeFirst()}]}""")
+        }
+        val conn = connection()
+        conn.signIn(tokenCreds())
+        assertEquals(List(7) { "73.2 kg" } + List(5) { null }, List(12) { AgentWidgetPrompt.lastReply(conn, "s1", "default", baseUrl()) })
+    }
+
+    /** Answers the cron routes with [runs], each script run's document with [documents], and each run's chat with its reply in [replies]. */
+    private fun answerCron(runs: String, documents: Map<String, String> = emptyMap(), replies: Map<String, String> = emptyMap()) {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.requestUrl?.encodedPath.orEmpty()
+                val body = when {
+                    path == "/api/ws" -> return MockResponse().withWebSocketUpgrade(FakeServer(respond = autoRespond()))
+                    path == "/api/cron/jobs" -> """[{"id":"j1","name":"Weight widget"}]"""
+                    path == "/api/cron/jobs/j1/runs" -> """{"runs":[$runs]}"""
+                    path == "/api/profiles" -> """{"profiles":[{"name":"default","path":"/hermes"}]}"""
+                    path == "/api/fs/read-text" -> {
+                        val file = request.requestUrl?.queryParameter("path").orEmpty().substringAfterLast('/')
+                        buildJsonObject { put("text", documents.getValue(file)) }.toString()
+                    }
+                    path.endsWith("/messages") -> {
+                        val reply = replies.getValue(request.requestUrl!!.pathSegments.let { it[it.size - 2] })
+                        """{"messages":[{"id":1,"role":"user","content":"[IMPORTANT: …]"},{"id":2,"role":"assistant","content":"$reply"}]}"""
+                    }
+                    else -> "{}"
+                }
+                return MockResponse().setBody(body)
+            }
+        }
+    }
+
+    private suspend fun cronOutput(job: String): String {
+        val conn = connection()
+        conn.signIn(tokenCreds())
+        return AgentWidgetRefresh.cronOutput(conn, baseUrl(), job, "default")
+    }
+
+    @Test
+    fun `a widget reads what the job's script printed, past the silent runs`() = runBlocking {
+        val header = "# Cron Job: Weight widget\n\n**Job ID:** j1\n**Mode:** no_agent (script)\n"
+        answerCron(
+            """{"id":"cron_output:j1:2026-12-23_08-00-00","source":"cron_output","preview":"# Cron Job: Weight widget"},
+               {"id":"cron_output:j1:2026-12-23_07-00-00","source":"cron_output","preview":"# Cron Job: Weight widget"}""",
+            mapOf(
+                "2026-12-23_08-00-00.md" to "$header**Status:** silent (empty output)\n",
+                "2026-12-23_07-00-00.md" to "$header\n---\n\n{\"trend\": 73.2}\n",
+            ),
+        )
+        assertEquals("{\"trend\": 73.2}", cronOutput("weight widget"))
+    }
+
+    @Test
+    fun `a widget reads the agent's reply of a finished run, not the job's prompt`() = runBlocking {
+        answerCron(
+            """{"id":"running","source":"cron","is_active":true,"preview":"[IMPORTANT: …"},
+               {"id":"silent","source":"cron","is_active":false,"preview":"[IMPORTANT: …"},
+               {"id":"done","source":"cron","is_active":false,"preview":"[IMPORTANT: …"}""",
+            replies = mapOf("silent" to "[SILENT]", "done" to "Agent said this"),
+        )
+        assertEquals("Agent said this", cronOutput("j1"))
+    }
+
+    @Test
+    fun `an agent's reply needs no script's file, so an older script run can't stop it`() = runBlocking {
+        answerCron(
+            """{"id":"done","source":"cron"},{"id":"cron_output:j1:2026-12-23_07-00-00","source":"cron_output"}""",
+            replies = mapOf("done" to "Agent said this"),
+        )
+        val answers = server.dispatcher
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse =
+                if (request.requestUrl?.encodedPath == "/api/profiles") MockResponse().setResponseCode(500) else answers.dispatch(request)
+        }
+        assertEquals("Agent said this", cronOutput("j1"))
+    }
+
+    @Test
+    fun `a widget says so when the job's last run failed, and forgets it once a run went well`() = runBlocking {
+        fun run(time: String, title: String = "") = """{"id":"cron_output:j1:2026-12-23_$time","source":"cron_output","title":"$title"}"""
+        val header = "# Cron Job: Weight widget\n\n**Mode:** no_agent (script)\n"
+        val failed = "$header**Status:** script failed\n\nboom\n"
+        val documents = mapOf(
+            "2026-12-23_09-00-00.md" to "$header**Status:** silent (empty output)\n",
+            "2026-12-23_08-00-00.md" to failed,
+            "2026-12-23_07-00-00.md" to "$header\n---\n\n73.2\n",
+        )
+        suspend fun failure() = runCatching { cronOutput("j1") }.exceptionOrNull()?.message
+        answerCron("${run("08-00-00")},${run("07-00-00")}", documents)
+        assertEquals("The job's last run failed. Check it in Scheduled Jobs.", failure())
+        answerCron("${run("09-00-00")},${run("08-00-00")},${run("07-00-00")}", documents)
+        assertEquals("73.2", cronOutput("j1"))
+        answerCron(run("09-00-00"), documents)
+        assertEquals("The job's last runs said nothing. Check it in Scheduled Jobs.", failure())
+        // Hermes' own verdict: a script that never got to write a document, and an agent run.
+        answerCron("""{"id":"cron_output:j1:exec:0","source":"cron_output","title":"FAILED · no such script"},${run("07-00-00")}""", documents)
+        assertEquals("The job's last run failed. Check it in Scheduled Jobs.", failure())
+        answerCron("""{"id":"s1","source":"cron","execution_outcome":{"status":"failed"}},${run("07-00-00")}""", documents)
+        assertEquals("The job's last run failed. Check it in Scheduled Jobs.", failure())
+    }
+
+    @Test
+    fun `a widget says why its job has nothing to show`() = runBlocking {
+        answerCron(runs = "")
+        assertEquals("The job hasn't run yet. Run it in Scheduled Jobs.", runCatching { cronOutput("j1") }.exceptionOrNull()?.message)
+        assertEquals("No scheduled job is named “typo”. Open the widget to change it.", runCatching { cronOutput("typo") }.exceptionOrNull()?.message)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest) =
+                if (request.path?.startsWith("/api/ws") == true) MockResponse().withWebSocketUpgrade(FakeServer(respond = autoRespond()))
+                else MockResponse().setResponseCode(500).setBody("""{"detail":"Internal Server Error"}""")
+        }
+        assertEquals(
+            "Hermes ran into a problem on the server. Check the Hermes logs, then try again.",
+            runCatching { cronOutput("j1") }.exceptionOrNull()?.let(::dashboardErrorMessage),
+        )
     }
 }

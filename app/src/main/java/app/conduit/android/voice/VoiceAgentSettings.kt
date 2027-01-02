@@ -17,8 +17,9 @@ fun voiceAgentSettings(prefs: VoicePrefs): List<AgentSetting> = listOf(
     choice(
         key = "voice.mode", section = "Voice mode", title = "Voice mode", isSmall = false,
         description = "Which engine voice conversations use, from the next one on. classic: Hermes' own speech to text and voice, " +
-            "works with any server. gemini: Gemini Live, needs a Gemini key on the host. qwen: Qwen Live, needs a DashScope key on the host. " +
-            "grok: Grok Live, needs an xAI sign-in on the host. local-live: a call through the user's own speech server. " +
+            "works with any server. gemini: Gemini Live, needs a Gemini key on the host. qwen: Qwen Live, a DashScope key. " +
+            "gpt: GPT-Live, a ChatGPT sign-in. grok: Grok Live, an xAI sign-in. " +
+            "local-live: a call through the user's own speech server. " +
             "All but classic need the notifier plugin.",
         choices = VoiceMode.entries.map { it.key to it.title },
         display = { tr(VoiceMode.of(it).title) },

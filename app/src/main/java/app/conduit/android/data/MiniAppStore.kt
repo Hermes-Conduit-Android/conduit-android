@@ -1,6 +1,7 @@
 package app.conduit.android.data
 
 import android.content.Context
+import app.conduit.android.launch.MiniAppScheduling
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -36,6 +37,12 @@ object MiniAppStore {
     /** Why [reserveCall] did or didn't reserve a call. */
     enum class Reservation { RESERVED, DAILY_LIMIT, GONE, NOT_SAVED }
 
+    /** Why a change to an app's reminders, refresh or notifications did or didn't happen. */
+    enum class Write { OK, LIMIT, GONE, FAILED }
+
+    /** The record read last, by its file's path, time and size: a running app's calls check theirs every second or so. */
+    private var lastRead: Pair<String, MiniAppRecord>? = null
+
     /** The saved app with this id; null when there's none or it can't be read. */
     @Synchronized
     fun get(context: Context, id: String): MiniAppRecord? = (slot(context, id) as? Slot.Saved)?.record
@@ -49,8 +56,12 @@ object MiniAppStore {
         if (!MiniAppParse.isSafeId(id)) return Slot.Unreadable
         val file = file(context, id)
         if (!file.exists()) return Slot.Missing
+        val version = "${file.path} ${file.lastModified()} ${file.length()}"
+        lastRead?.let { (read, record) -> if (read == version) return Slot.Saved(record) }
         val record = runCatching { file.readText() }.getOrNull()?.let(MiniAppCodec::decode)?.takeIf { it.id == id }
-        return record?.let { Slot.Saved(it) } ?: Slot.Unreadable
+            ?: return Slot.Unreadable
+        lastRead = version to record
+        return Slot.Saved(record)
     }
 
     /**
@@ -103,8 +114,13 @@ object MiniAppStore {
                 it.copy(spec = spec.copy(id = id))
             } else {
                 // A new instance cuts off any page already running (and its in-flight call),
-                // and the old profile's chat isn't continued.
-                it.copy(spec = spec.copy(id = id), profile = asks, instance = MiniAppParse.newInstance(), sessionId = "", sessionTurns = 0)
+                // the old profile's chat isn't continued, and the phone's features are asked for again.
+                // What the old instance scheduled belonged to it, so the new one starts with none of it.
+                it.copy(
+                    spec = spec.copy(id = id), profile = asks, instance = MiniAppParse.newInstance(),
+                    sessionId = "", sessionTurns = 0, permissions = emptyMap(),
+                    reminders = emptyList(), refreshMinutes = 0, notifications = emptyList(),
+                )
             }
         }
             ?: MiniAppRecord(
@@ -128,11 +144,14 @@ object MiniAppStore {
      * Counts one agent call against today's cap before it is sent.
      * [Reservation.RESERVED] only when the app is still [instance] (not removed
      * or replaced since the page loaded), it's under the cap, and the new
-     * count was written; otherwise which of those failed.
+     * count was written; otherwise which of those failed. A record that can't
+     * be read can't be counted either: [Reservation.NOT_SAVED].
      */
     @Synchronized
     fun reserveCall(context: Context, id: String, instance: String, today: String = AgentWidgetLogic.today()): Reservation {
-        val record = get(context, id)?.takeIf { it.instance == instance } ?: return Reservation.GONE
+        val slot = slot(context, id)
+        if (slot == Slot.Unreadable) return Reservation.NOT_SAVED
+        val record = (slot as? Slot.Saved)?.record?.takeIf { it.instance == instance } ?: return Reservation.GONE
         if (!MiniAppLogic.canCall(record, today)) return Reservation.DAILY_LIMIT
         return if (write(context, MiniAppLogic.recordCall(record, today))) Reservation.RESERVED else Reservation.NOT_SAVED
     }
@@ -142,6 +161,95 @@ object MiniAppStore {
     fun noteSession(context: Context, id: String, instance: String, sessionId: String, reused: Boolean) {
         val record = get(context, id)?.takeIf { it.instance == instance } ?: return
         write(context, MiniAppLogic.noteSession(record, sessionId, reused))
+    }
+
+    /** The app's next call starts a new Hermes chat. */
+    @Synchronized
+    fun leaveSession(context: Context, id: String, instance: String) {
+        val record = get(context, id)?.takeIf { it.instance == instance } ?: return
+        write(context, record.copy(sessionId = "", sessionTurns = 0))
+    }
+
+    /** Saves whether the app may use [feature]. False if it's no longer [instance], or the write failed. */
+    @Synchronized
+    fun setPermission(context: Context, id: String, instance: String, feature: MiniAppFeature, allowed: Boolean): Boolean {
+        val record = get(context, id)?.takeIf { it.instance == instance } ?: return false
+        if (!write(context, record.copy(permissions = record.permissions + (feature.id to allowed)))) return false
+        // Taking a permission back ends what it scheduled or left showing.
+        if (!allowed) MiniAppScheduling.revoked(context, get(context, id)?.takeIf { it.instance == instance } ?: record, feature)
+        return true
+    }
+
+    /** Adds [reminder], replacing one with the same id, while the app is under its cap. */
+    @Synchronized
+    fun putReminder(context: Context, id: String, instance: String, reminder: MiniAppReminder): Write {
+        val record = get(context, id)?.takeIf { it.instance == instance } ?: return Write.GONE
+        val known = record.reminders.any { it.id == reminder.id }
+        if (!known && record.reminders.size >= MiniAppLimits.MAX_REMINDERS) return Write.LIMIT
+        val reminders = (record.reminders.filter { it.id != reminder.id } + reminder).sortedBy { it.at }
+        return if (write(context, record.copy(reminders = reminders))) Write.OK else Write.FAILED
+    }
+
+    /**
+     * Removes and returns the reminder with [reminderId], or null when it isn't set or the write failed.
+     * With [at], only a reminder still set for that time is taken: an alarm that went off before the
+     * same id was set again leaves the newer reminder alone.
+     */
+    @Synchronized
+    fun takeReminder(context: Context, id: String, instance: String, reminderId: String, at: Long? = null): MiniAppReminder? {
+        val record = get(context, id)?.takeIf { it.instance == instance } ?: return null
+        val reminder = record.reminders.firstOrNull { it.id == reminderId && (at == null || it.at == at) } ?: return null
+        return reminder.takeIf { write(context, record.copy(reminders = record.reminders - reminder)) }
+    }
+
+    /** Drops every reminder, for a permission taken back or an app that's going. */
+    @Synchronized
+    fun clearReminders(context: Context, id: String, instance: String): Boolean {
+        val record = get(context, id)?.takeIf { it.instance == instance } ?: return false
+        return record.reminders.isEmpty() || write(context, record.copy(reminders = emptyList()))
+    }
+
+    /** Minutes between background refreshes, or 0 for none. */
+    @Synchronized
+    fun setRefresh(context: Context, id: String, instance: String, minutes: Int): Write {
+        val record = get(context, id)?.takeIf { it.instance == instance } ?: return Write.GONE
+        return if (write(context, record.copy(refreshMinutes = minutes))) Write.OK else Write.FAILED
+    }
+
+    /**
+     * Records a notification the app is showing under [tag]. [capped] keeps
+     * the app under its limit; a reminder's own notification isn't counted.
+     */
+    @Synchronized
+    fun addNotification(context: Context, id: String, instance: String, tag: String, capped: Boolean = true): Write {
+        val record = get(context, id)?.takeIf { it.instance == instance } ?: return Write.GONE
+        if (tag in record.notifications) return Write.OK
+        if (capped && record.notifications.count { !MiniAppNotifyTags.isReminder(it) } >= MiniAppLimits.MAX_NOTIFICATIONS) return Write.LIMIT
+        return if (write(context, record.copy(notifications = record.notifications + tag))) Write.OK else Write.FAILED
+    }
+
+    /** The app's notification under [tag] is gone. */
+    @Synchronized
+    fun dropNotification(context: Context, id: String, instance: String, tag: String): Boolean {
+        val record = get(context, id)?.takeIf { it.instance == instance } ?: return false
+        if (tag !in record.notifications) return true
+        return write(context, record.copy(notifications = record.notifications - tag))
+    }
+
+    /** Forgets [tags], when their notifications went away or the permission they belonged to was taken back. */
+    @Synchronized
+    fun dropNotifications(context: Context, id: String, instance: String, tags: Collection<String>): Boolean {
+        val record = get(context, id)?.takeIf { it.instance == instance } ?: return false
+        val kept = record.notifications.filterNot { it in tags }
+        if (kept.size == record.notifications.size) return true
+        return write(context, record.copy(notifications = kept))
+    }
+
+    /** Forgets every notification tag, when the permission is taken back. */
+    @Synchronized
+    fun clearNotifications(context: Context, id: String, instance: String): Boolean {
+        val record = get(context, id)?.takeIf { it.instance == instance } ?: return false
+        return record.notifications.isEmpty() || write(context, record.copy(notifications = emptyList()))
     }
 
     /**
@@ -198,6 +306,7 @@ object MiniAppStore {
 
     /** Writes beside the file, then atomically replaces it. False (and the old file kept) on any failure. */
     private fun write(context: Context, record: MiniAppRecord): Boolean {
+        lastRead = null // Two writes within a millisecond can leave the same time and size.
         val committed = writeAtomically(file(context, record.id), MiniAppCodec.encode(record))
         if (committed) _revision.value++
         return committed
@@ -226,4 +335,5 @@ object MiniAppStore {
     private fun leftoverFile(context: Context) = File(File(context.applicationContext.filesDir, DIR), "leftovers.txt")
 
     private fun file(context: Context, id: String) = File(File(context.applicationContext.filesDir, DIR), "$id.json")
+
 }

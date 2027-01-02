@@ -50,7 +50,11 @@ class FeedNotificationTest {
     private var now = 1_000_000_000L
     private var noticed = 0
 
-    private fun watcher(profiles: List<String> = listOf("default"), feedsAllowed: Boolean = true) = DirectHostPushWatcher(
+    private fun watcher(
+        profiles: List<String> = listOf("default"),
+        feedsAllowed: Boolean = true,
+        isHeld: (DirectAlert) -> Boolean = { false },
+    ) = DirectHostPushWatcher(
         dashboard = DashboardRequest { method, path, profile, query, body ->
             if (path.startsWith("/api/plugins/conduit_push/feeds")) host.request(method, path, profile, query, body)
             else JsonObject(emptyMap())
@@ -59,6 +63,7 @@ class FeedNotificationTest {
         isSignedIn = { true },
         memory = DirectPollMemory(store),
         onAlert = { announced += it },
+        isHeld = isHeld,
         ringProfiles = { profiles },
         clock = { now },
         readReplyCursor = { cursors[it] },
@@ -91,6 +96,22 @@ class FeedNotificationTest {
         assertEquals(6, host.calls.size)
         assertTrue(host.calls.all { it.query == mapOf("limit" to "1") })
         assertEquals(0, noticed)
+    }
+
+    @Test fun `a report that comes while the app is in use alerts once after it is left, unless it was read meanwhile`() = runBlocking {
+        val loud = host.feed(1, "Deploys") { it.copy(push = FeedPush.NOTIFY) }
+        var inUse = true
+        watcher(isHeld = { inUse }).pollOnce()
+        host.report(loud, 1, "Deployed", at = seconds + 1)
+        host.report(loud, 2, "Rolled back", at = seconds + 2)
+        watcher(isHeld = { inUse }).pollOnce()
+        assertTrue(announced.isEmpty())
+        host.reports.getValue("default").replaceAll { if (it.id == reportId(2)) it.copy(read = true) else it }
+        inUse = false
+        watcher(isHeld = { inUse }).pollOnce()
+        assertEquals(listOf("Deployed"), announced.map { it.body })
+        watcher(isHeld = { inUse }).pollOnce()
+        assertEquals(1, announced.size)
     }
 
     @Test fun `new reports notify once in order across restarts and marking unread again`() = runBlocking {

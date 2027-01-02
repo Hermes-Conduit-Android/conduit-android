@@ -129,6 +129,17 @@ class ChatDeviceSettingsTest {
     }
 
     @Test
+    fun `a collapsed reply with CRLF line endings cuts on a line break`() {
+        val text = (1..40).joinToString("\r\n") { "line $it" }
+        val shown = ChatLongReplies.firstLines(text, 15)
+        assertEquals(15, ChatLongReplies.lineCount(shown))
+        assertFalse(shown.contains('\r'))
+        assertEquals(15, shown.lines().size)
+        assertEquals("line 1", shown.lines().first())
+        assertEquals("line 15", shown.lines().last())
+    }
+
+    @Test
     fun `line counting treats a trailing newline as the end of the last line`() {
         assertEquals(0, ChatLongReplies.lineCount(""))
         assertEquals(1, ChatLongReplies.lineCount("one line"))
@@ -142,8 +153,9 @@ class ChatDeviceSettingsTest {
     fun `the attachment limit clamps to what the composer accepts`() {
         assertEquals(AttachmentSizeLimit.CHOICES, ChatAttachmentLimitPolicy.CHOICES)
         assertEquals(listOf(8, 16, 32, 64, 100), AttachmentSizeLimit.CHOICES)
-        assertEquals(16, ChatAttachmentLimitPolicy.fromStored(null))
-        assertEquals(16, ChatAttachmentLimitPolicy.fromStored(0))
+        assertEquals(100, ChatAttachmentLimitPolicy.fromStored(null))
+        assertEquals(100, ChatAttachmentLimitPolicy.fromStored(0))
+        assertEquals("a limit chosen before stays", 16, ChatAttachmentLimitPolicy.fromStored(16))
         assertEquals(8, ChatAttachmentLimitPolicy.fromStored(8))
         assertEquals(32, ChatAttachmentLimitPolicy.fromStored(32))
         assertEquals(100, ChatAttachmentLimitPolicy.fromStored(1_000))

@@ -133,7 +133,7 @@ Jobs:
 | `changes` (`Detect changed areas`, 5 min) | Classifies changed paths into `repo_checks`, `relay`, and `android` outputs | Always |
 | `repo-checks` (`Repo, l10n & manifest checks`, 5 min) | `check_repo.py` plus the `tools/ci` and `tools/l10n` Python unit tests (same commands as the local repo group) | `repo_checks` output is `true` |
 | `relay` (`Push relay tests`, 10 min) | `actions/setup-node` with Node 22, then `npm test` in `relay/` | `relay` output is `true` |
-| `android-tests` (`Android unit tests`, 15 min) | Temurin JDK 17; installs/caches `platforms;android-36` and `build-tools;36.0.0`; caches Robolectric SDK 35 jars; runs `:app:testDebugUnitTest` | `android` output is `true` |
+| `android-tests` (`Android unit tests`, 15 min) | Temurin JDK 17; installs/caches `platforms;android-36` and `build-tools;36.0.0`; caches the Robolectric jars of every SDK the tests use; runs `:app:testDebugUnitTest` | `android` output is `true` |
 | `android-lint` (`Android lint`, 15 min) | Temurin JDK 17; installs/caches `platforms;android-36` and `build-tools;36.0.0`; runs `:app:lintDebug` in parallel with tests and build | `android` output is `true` |
 | `android-build` (`Android debug build`, 15 min) | Temurin JDK 17; installs/caches `platforms;android-36` and `build-tools;36.0.0`; runs `:app:assembleDebug` and uploads the debug APK as a `conduit-debug-pr-<number>` artifact (commit SHA outside PRs, kept 14 days) | `android` output is `true` |
 | `ci` (`CI` aggregator, 5 min) | Fails if any needed job ended in a state other than `success` or `skipped` | Always (`if: always()`) |
@@ -419,21 +419,23 @@ key-based and best-effort, so always review the full fixture diff before committ
 Prints a `conduit://connect?…` pairing link as a QR code for scanning into the app.
 
 ```sh
-tools/conduit-pair [--url URL] [--user NAME]
+tools/conduit-pair [--url URL] [--user NAME] [--name LABEL]
 ```
 
 | Flag | Effect |
 | --- | --- |
 | `--url URL` | Dashboard URL embedded in the link. Default is a hardcoded personal tailnet URL (`tools/conduit-pair:4`) |
 | `--user NAME` | Username embedded in the link. Default is a hardcoded personal username (`tools/conduit-pair:5`) |
+| `--name LABEL` | Optional dashboard name (`name=…`) shown on the **Sign-in code** confirmation sheet and adopted for a new dashboard |
 | `-h`, `--help` | Print usage to stderr, exit 0. An unknown argument prints usage and exits 2 |
 
 The defaults are the maintainer's own, so `--url` and `--user` are effectively mandatory: always
 pass yours. Password handling: if `CONDUIT_PAIR_PASSWORD` is set and non-empty it is used;
 otherwise the script prompts silently (`read -rs`). Internally the script exports
-`CONDUIT_PAIR_URL`, `CONDUIT_PAIR_USER`, and `CONDUIT_PAIR_PASSWORD` for its inline Python, then
-exports the built `CONDUIT_PAIR_LINK` (`conduit://connect?url=…&username=…&password=…`, with
-empty username/password parts omitted) for the QR renderer. QR rendering tries, in order:
+`CONDUIT_PAIR_URL`, `CONDUIT_PAIR_USER`, `CONDUIT_PAIR_PASSWORD`, and `CONDUIT_PAIR_NAME` for its
+inline Python, then exports the built `CONDUIT_PAIR_LINK`
+(`conduit://connect?url=…&username=…&password=…&name=…`, with empty optional parts omitted) for the
+QR renderer. QR rendering tries, in order:
 Python 3 with the `qrcode` module installed (ASCII output), then the `qrencode` command
 (`qrencode -t ansiutf8`); if neither exists it exits 1 and advises `pip install --user qrcode`.
 

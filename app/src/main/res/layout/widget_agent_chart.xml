@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:paddingTop="3dp"
+    android:paddingBottom="3dp">
+
+    <TextView
+        android:id="@+id/agent_chart_label"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        style="@style/AgentWidgetNote"
+        android:textSize="10sp" />
+
+    <ImageView
+        android:id="@+id/agent_chart_image"
+        android:layout_width="match_parent"
+        android:layout_height="72dp"
+        android:scaleType="fitXY" />
+
+    <TextView
+        android:id="@+id/agent_chart_caption"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        style="@style/AgentWidgetNote"
+        android:textSize="11sp" />
+</LinearLayout>

@@ -23,13 +23,9 @@ sealed class VoiceState {
 }
 
 /**
- * Decides, from the microphone level, when a person began and finished
- * speaking. The iOS detector (`VoiceSpeechDetector`) adapts to the room and
- * keeps hysteresis between starting and continuing; this one keeps the same
- * shape with a noise floor that follows quiet input: speech starts when the
- * level rises [START_RATIO] above the floor (and over [MINIMUM_START]), and
- * ends once it has stayed under the lower continuation level for
- * [trailingSilenceMillis]. Feed it one level per slice of audio.
+ * Detects a turn from 100 ms microphone slices. RMS sets the level, and the
+ * pitch of the original samples distinguishes vowels from a noisy room.
+ * Keep the recording from the beginning, including the unconfirmed onset.
  */
 class SpeechDetector(
     private val trailingSilenceMillis: Long = TRAILING_SILENCE_MILLIS,
@@ -37,57 +33,112 @@ class SpeechDetector(
 ) {
     enum class Event { None, SpeechStarted, SpeechEnded, NoSpeech }
 
-    private var floor = INITIAL_FLOOR
-    private var speaking = false
-    private var silentFor = 0L
-    private var waited = 0L
-    private var spokeMillis = 0L
+    var isSpeaking = false
+        private set
+    var hearsVoice = false
+        private set
 
-    val isSpeaking: Boolean get() = speaking
+    var quietLevel = 1f
+        private set
 
-    /** [level] is 0…1 (RMS level of the slice) and [millis] its length. */
-    fun feed(level: Float, millis: Long): Event {
-        val start = maxOf(MINIMUM_START, floor * START_RATIO)
-        val keep = maxOf(MINIMUM_KEEP, floor * KEEP_RATIO)
-        if (!speaking) {
-            waited += millis
-            if (level >= start) {
-                speaking = true
-                silentFor = 0
-                spokeMillis = 0
+    /** A deliberate send can rescue faint syllables that never started a turn. */
+    val hasSpeechForSend: Boolean get() = isSpeaking || faintSlices >= 3
+
+    private var faintSlices = 0
+    private var lastBurst = -1_000L
+    private var elapsed = 0L
+    private var candidate = -1_000L
+    private var previous = -1_000L
+    private var singleSlice = false
+    private var lastVoice = 0L
+    private var lastSound = 0L
+    private var peak = 0f
+    private var floor = 0.006f
+
+    /** Changed live words confirm speech even when the room masks the voice. */
+    fun wordsHeard() {
+        isSpeaking = true
+        singleSlice = false
+        lastVoice = elapsed
+        lastSound = elapsed
+    }
+
+    /** Without pitch information, require a rise above the recent room level. */
+    fun feed(level: Float, millis: Long, pitch: Float? = null): Event {
+        // A delayed callback carries at most 100 ms of audio. The wait is not silence.
+        elapsed += millis.coerceIn(1, 100)
+        val gap = elapsed - lastVoice
+        val continuing = isSpeaking && gap < 1_250
+        val threshold = when {
+            !isSpeaking -> PITCH_START
+            gap <= 2_000 -> PITCH_CONTINUE
+            else -> PITCH_RESUME
+        }
+        quietLevel = minOf(level, quietLevel * 1.08f).coerceAtLeast(0.001f)
+        if (pitch != null && pitch >= PITCH_FAINT && level >= maxOf(0.002f, quietLevel * 1.05f)) faintSlices++
+
+        // A whisper can lack pitch. Require two distinct slices well above
+        // room sound to start, and don't revive a long pause on level alone.
+        val burst = pitch != null && level >= maxOf(0.03f, if (isSpeaking) floor * 1.25f else quietLevel * 3)
+        val whisper = burst && (if (isSpeaking) gap <= 2_000 else elapsed - lastBurst <= 200)
+        if (burst) lastBurst = elapsed
+        val strong = when (pitch) {
+            null -> level >= maxOf(MINIMUM_START, floor * 2)
+            else -> level >= maxOf(0.003f, peak * 0.15f) && pitch >= threshold
+        }
+        val possible = when (pitch) {
+            null -> level >= maxOf(MINIMUM_KEEP, floor * 1.6f)
+            else -> pitch >= PITCH_POSSIBLE && level >= maxOf(0.002f, peak * 0.12f)
+        }
+        peak *= 0.98f
+        floor += (level - floor) * if (level < floor) 0.2f else 0.05f
+
+        // A click is one slice. Allow consonants between vowels. After a
+        // pause, require a fresh run before restarting the silence timer.
+        hearsVoice = whisper || strong && when {
+            pitch == null -> elapsed - candidate <= 500 || level >= CERTAIN_START
+            continuing -> true
+            isSpeaking && gap > 2_000 -> elapsed - previous <= 600
+            else -> elapsed - candidate <= 300 || elapsed - previous <= 600
+        }
+        if (strong) {
+            previous = candidate
+            candidate = elapsed
+        }
+        // Fainter syllables can extend a sentence for up to three seconds.
+        if (possible && gap <= 3_000) lastSound = elapsed
+        if (hearsVoice) {
+            singleSlice = false
+            peak = maxOf(peak, level)
+            lastVoice = elapsed
+            lastSound = elapsed
+            if (!isSpeaking) {
+                isSpeaking = true
+                singleSlice = pitch == null && elapsed - previous > 500
                 return Event.SpeechStarted
             }
-            // Ambient input only: the floor follows it, slowly down, quickly up.
-            floor = floor * 0.95f + level * 0.05f
-            return if (waited >= noSpeechTimeoutMillis) Event.NoSpeech else Event.None
         }
-        spokeMillis += millis
-        if (level >= keep) {
-            silentFor = 0
-            return Event.None
+        if (isSpeaking && elapsed - lastSound >= trailingSilenceMillis) {
+            isSpeaking = false
+            if (!singleSlice) return Event.SpeechEnded
         }
-        silentFor += millis
-        if (silentFor >= trailingSilenceMillis && spokeMillis - silentFor >= MINIMUM_SPEECH_MILLIS) {
-            speaking = false
-            return Event.SpeechEnded
-        }
-        if (silentFor >= trailingSilenceMillis) {
-            // A click or a cough, not a turn: back to waiting.
-            speaking = false
-            silentFor = 0
-        }
-        return Event.None
+        return if (!isSpeaking && elapsed >= noSpeechTimeoutMillis) Event.NoSpeech else Event.None
     }
 
     companion object {
         const val TRAILING_SILENCE_MILLIS = 1_300L
         const val NO_SPEECH_TIMEOUT_MILLIS = 12_000L
-        const val MINIMUM_SPEECH_MILLIS = 250L
-        const val MINIMUM_START = 0.04f
-        const val MINIMUM_KEEP = 0.02f
-        const val START_RATIO = 3f
-        const val KEEP_RATIO = 1.6f
-        const val INITIAL_FLOOR = 0.01f
+        const val MINIMUM_START = 0.006f
+        const val MINIMUM_KEEP = 0.004f
+        const val CERTAIN_START = 0.04f
+
+        /** How strongly a slice must repeat at a voice's pitch: to start a turn, go on, and come back after a pause. */
+        const val PITCH_START = 0.75f
+        const val PITCH_CONTINUE = 0.68f
+        const val PITCH_RESUME = 0.8f
+        /** Enough for a deliberate send, and to extend a sentence for a moment. */
+        const val PITCH_FAINT = 0.6f
+        const val PITCH_POSSIBLE = 0.55f
     }
 }
 
@@ -128,6 +179,62 @@ class VoiceTurnWatcher(private val messageCountBeforeSend: Int) {
 }
 
 /**
+ * A reply as it is being written, given out piece by piece. When the bot rewrites words already given, those are
+ * not given again, but anything new after them is.
+ */
+class ReplyPieces {
+    private var given = ""
+
+    /** What [reply], the whole text so far, adds to the last one. */
+    fun next(reply: String): String {
+        if (reply.startsWith(given)) return reply.substring(given.length).also { given = reply }
+        val more = afterRewrite(reply)
+        if (more.isBlank()) return ""
+        given = reply
+        return if (more.first().isWhitespace()) more else " $more"
+    }
+
+    /** The words after the last sentence that was given before, the same or reworded. Each given one counts once. */
+    private fun afterRewrite(reply: String): String {
+        val before = SENTENCE.findAll(given).map { it.value }.toList()
+        var next = 0
+        var end = 0
+        for (now in SENTENCE.findAll(reply)) {
+            val left = before.subList(next, before.size)
+            val at = left.indexOf(now.value).takeIf { it >= 0 } ?: left.indexOfFirst { isReworded(it, now.value) }
+            if (at < 0) continue
+            next += at + 1
+            // The last one given may have been only half written.
+            end = now.range.first + if (next == before.size) givenOf(now.value, left[at]) else now.value.length
+        }
+        return reply.substring(end)
+    }
+
+    /** How much of [new] was given as [old]. Reworded while half written, as many words as [old] has. */
+    private fun givenOf(new: String, old: String): Int {
+        if (new.startsWith(old)) return old.length
+        val ends = WORD.findAll(new).map { it.range.last + 1 }.toList()
+        val count = WORD.findAll(old).count()
+        return if (old.last() in SENTENCE_ENDS || count >= ends.size) new.length else ends[count - 1]
+    }
+
+    private fun isReworded(old: String, new: String): Boolean {
+        val a = words(old)
+        val b = words(new)
+        return new.startsWith(old) || (a intersect b).size * 2 > minOf(a.size, b.size)
+    }
+
+    private fun words(sentence: String) = WORD.findAll(sentence.lowercase()).map { it.value }.toSet()
+
+    private companion object {
+        const val SENTENCE_ENDS = ".!?…。！？"
+        val SENTENCE = Regex("""\S[^\n]*?(?:[.!?…]+(?=\s|$)|[。！？]+|(?=\n)|$)""")
+        /** Chinese and Japanese put no spaces between words, so each character counts as one. */
+        val WORD = Regex("""[぀-ヿ㐀-鿿]|[\p{L}\p{N}&&[^぀-ヿ㐀-鿿]]+""")
+    }
+}
+
+/**
  * What a voice conversation says about itself, in the app's language (iOS
  * `VoiceConversationSheet.statusTitle`/`statusDetail`). iOS calls every bot Hermes here; these name the bot.
  */
@@ -160,10 +267,11 @@ object VoiceStatusCopy {
     }
 
     /**
-     * iOS translates these titles only with "Hermes" written in, so the name goes in after translating. Around
-     * it, Portuguese and Korean read as in iOS's sentences that take a name: no article, and 이(가) for 가.
+     * [title] with the bot's name for "Hermes". iOS translates these titles only with "Hermes" written in, so the
+     * name goes in after translating. Around it, Portuguese and Korean read as in iOS's sentences that take a name:
+     * no article, and 이(가) for 가.
      */
-    private fun named(title: String, botName: String): String =
+    fun named(title: String, botName: String): String =
         if (botName == "Hermes") tr(title)
         else tr(title).replace("O Hermes", "Hermes").replace("Hermes가", "Hermes이(가)").replace("Hermes", botName)
 }

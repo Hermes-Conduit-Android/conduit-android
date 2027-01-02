@@ -13,14 +13,18 @@ import app.conduit.android.proto.BotProfile
  * address all stay ordinary text (fail closed, never guess).
  */
 object BotMentions {
-    /** Upper bound on the identification note so a pathological roster cannot balloon a submission. */
-    const val MAX_ANNOTATED_BOTS = 16
-
     /** Tokens friendly names may never reduce to (reserved room handles and the primary identity). */
     val reservedTokens: Set<String> = setOf("all", "everyone", "user", "default", "hermes")
 
     private const val ANNOTATION_LEAD =
         "\n\n[@mentions resolved from the Bot Mode roster — the user is referring to: "
+
+    /** The fixed end of the note [annotated] adds; [strippingAnnotation] needs all of it. */
+    private const val ANNOTATION_TAIL =
+        ". If they want one of these agents contacted, compose your own message and send it with your " +
+            "message_agent tool (agents on other connected machines are reachable too — the Desktop relays it); " +
+            "never forward the user’s text verbatim. If this session has no message_agent tool, agent " +
+            "messaging is unavailable here — say so.]"
 
     /**
      * `(?<![A-Za-z0-9._:/-])@token(@qualifier)?`: the lookbehind is the e-mail guard.
@@ -70,10 +74,7 @@ object BotMentions {
             if (match.groups[2] != null) continue
             val token = match.groupValues[1].lowercase()
             val owner = owners[token] as? Owner.Bot ?: continue
-            if (seen.add(owner.bot.name)) {
-                mentioned += owner.bot
-                if (mentioned.size >= MAX_ANNOTATED_BOTS) break
-            }
+            if (seen.add(owner.bot.name)) mentioned += owner.bot
         }
         return mentioned
     }
@@ -143,20 +144,18 @@ object BotMentions {
             val title = bot.botTitle.orEmpty().trim()
             "@${handle(bot)} = agent profile \"${bot.name}\"" + if (title.isEmpty()) "" else " (\"$title\")"
         }
-        val note = ANNOTATION_LEAD + lines +
-            ". If they want one of these agents contacted, compose your own message and send it with your " +
-            "message_agent tool (agents on other connected machines are reachable too — the Desktop relays it); " +
-            "never forward the user’s text verbatim. If this session has no message_agent tool, agent " +
-            "messaging is unavailable here — say so.]"
-        return text + note
+        return text + ANNOTATION_LEAD + lines + ANNOTATION_TAIL
     }
 
-    /** The words the user wrote, without the note [annotated] added. */
+    /** The words the user wrote, without the note [annotated] added. Text that merely looks like a note is kept. */
     fun strippingAnnotation(text: String): String {
-        if (!text.endsWith("]")) return text
-        val at = text.lastIndexOf(ANNOTATION_LEAD)
+        if (!text.endsWith(ANNOTATION_TAIL)) return text
+        val at = text.lastIndexOf(ANNOTATION_LEAD, text.length - ANNOTATION_TAIL.length)
         return if (at < 0) text else text.substring(0, at)
     }
+
+    /** [text] with only the `@` of each tag left: a bot's name says nothing about what the message asks for. */
+    fun withoutTagNames(text: String): String = mentionScan.replace(text, "@")
 
     /**
      * The composer middleware step: null means "send the text untouched" (no

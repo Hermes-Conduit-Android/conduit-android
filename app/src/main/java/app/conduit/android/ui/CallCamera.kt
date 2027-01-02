@@ -59,9 +59,13 @@ import app.conduit.android.data.ChatDeviceSettings
 import app.conduit.android.data.PictureUpload
 import app.conduit.android.data.StageResult
 import app.conduit.android.data.tr
+import app.conduit.android.launch.SharedPictureKind
 import app.conduit.android.ui.theme.AccentButtonStyle
 import app.conduit.android.ui.theme.ConduitAccentButton
+import app.conduit.android.voice.VoiceCall
 import app.conduit.android.voice.live.GeminiLiveConversationController
+import app.conduit.android.voice.live.GptLiveConversationController
+import app.conduit.android.voice.live.GptLiveInstructions
 import app.conduit.android.voice.live.LiveVoicePhotoFrame
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.CancellationException
@@ -90,10 +94,10 @@ internal fun CallCamera(onUse: (Bitmap) -> Unit, onFailed: () -> Unit, onClose: 
         LifecycleCameraController(context).apply {
             setEnabledUseCases(CameraController.IMAGE_CAPTURE)
             cameraSelector = if (hasBack) CameraSelector.DEFAULT_BACK_CAMERA else CameraSelector.DEFAULT_FRONT_CAMERA
-            // Hermes is sent no more than this many pixels anyway.
+            // The size that goes to Hermes untouched; a larger photo would stay in memory next to the call.
             imageCaptureResolutionSelector = ResolutionSelector.Builder().setResolutionStrategy(
                 ResolutionStrategy(
-                    Size(PictureUpload.MAX_PIXEL_SIZE, PictureUpload.MAX_PIXEL_SIZE * 3 / 4),
+                    Size(PictureUpload.UNTOUCHED_PIXEL_SIZE, PictureUpload.UNTOUCHED_PIXEL_SIZE * 3 / 4),
                     ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER,
                 ),
             ).build()
@@ -224,19 +228,22 @@ internal suspend fun addCallPhoto(
     context: Context,
     photo: Bitmap,
     viewModel: ChatViewModel,
-    live: GeminiLiveConversationController?,
+    live: VoiceCall?,
 ): String? {
     var staged: Attachment? = null
     try {
         var frame: ByteArray? = null
         val result = withContext(Dispatchers.IO) {
-            if (live?.provider?.takesPhotos == true) frame = LiveVoicePhotoFrame.jpeg(photo)
+            if (live is GeminiLiveConversationController && live.provider.takesPhotos) frame = LiveVoicePhotoFrame.jpeg(photo)
             stagePhoto(context, photo).also { staged = (it as? StageResult.Staged)?.attachment }
         }
         return when (result) {
             is StageResult.Staged -> if (viewModel.addVoicePhoto(result.attachment)) {
                 staged = null
-                live?.sharePhoto(frame)
+                when (live) {
+                    is GeminiLiveConversationController -> live.sharePhoto(frame)
+                    is GptLiveConversationController -> live.notePendingPicture(GptLiveInstructions.pictureNotice(SharedPictureKind.PHOTO))
+                }
                 null
             } else {
                 tr("The photo goes to the call's chat. Ask for something first, so the call has a chat, then add it.")

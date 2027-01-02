@@ -14,7 +14,7 @@ import kotlin.math.min
  * where the phone is, keeps the nearest few, and watches them with a second
  * monitor, sized for how the phone moves now (a watch has a walking and a
  * driving circle). Saved places come first: shops get what's left of
- * Android's hundred geofences, at most ten. The first state of a shop is
+ * Android's hundred geofences, at most twenty. The first state of a shop is
  * where the phone already is, not an entry. Shops' coordinates stay on this
  * phone; the host hears only a name when the phone comes near one.
  *
@@ -353,7 +353,8 @@ class PulseSpotWatcher(
     companion object {
         /** Android watches at most this many geofences for an app. */
         const val CONDITION_LIMIT = 100
-        const val MAX_SPOTS = 10
+        /** The most the host takes as `spots_room` (iOS: 10, half its conditions). Six watches of [PER_WATCH] shops fit. */
+        const val MAX_SPOTS = 20
         const val PER_WATCH = 3
 
         /** Searched again after moving this far from the last search, at most this often (or at once when the phone starts or stops driving). */

@@ -14,11 +14,11 @@ import app.conduit.android.data.AttachmentText
 import app.conduit.android.data.AttachmentTypePolicy
 import app.conduit.android.data.BusyInputMode
 import app.conduit.android.data.BotMentions
-import app.conduit.android.data.MiniAppGuidance
 import app.conduit.android.data.ChatCache
 import app.conduit.android.data.ChatCategories
 import app.conduit.android.data.ChatCategoriesStore
 import app.conduit.android.data.ComposerSendChoice
+import app.conduit.android.data.ChatGuidance
 import app.conduit.android.data.ChatIds
 import app.conduit.android.data.ChatReducer
 import app.conduit.android.data.ChatState
@@ -221,6 +221,8 @@ class ChatViewModel(
 
     private val _resolvedIds = MutableStateFlow(ids)
 
+    internal val isNewChat get() = source is ChatSource.New
+
     /** Live + stored ids for this chat, updated as load/reconnect resolves them. */
     val resolvedIds: StateFlow<ChatIds> = _resolvedIds.asStateFlow()
 
@@ -239,6 +241,12 @@ class ChatViewModel(
 
     /** Prevents duplicate submissions while awaiting `inbox.list` on a running scheduled-job session. */
     private var runningInboxCheckJob: Job? = null
+
+    /** The check on a card drawn from a notification, while it waits. */
+    private var waitingApprovalWatch: Job? = null
+
+    /** The banner a failed answer to such a card left, which goes if the card ends. */
+    private var waitingAnswerError: String? = null
 
     // source of truth
     private val _source = MutableStateFlow(
@@ -261,6 +269,11 @@ class ChatViewModel(
 
     /** How full the chat's window is, and when its prompt cache goes cold. */
     val contextMeter: StateFlow<ContextMeter> = _contextMeter.asStateFlow()
+
+    /** The chat's goal, loop and heartbeat, for the dock above the composer. */
+    val sessionControls = SessionControls(connection, viewModelScope, ::currentSessionTarget) { prompt ->
+        sendSlashPrompt(prompt, if (_source.value.busy) HeldSendMode.Queue else HeldSendMode.Send)
+    }
 
     // Show reply speed (iOS `ReplySpeeds`): declared before `init`, which starts its reader.
     private val _replySpeeds = MutableStateFlow<ReplySpeeds?>(null)
@@ -358,7 +371,7 @@ class ChatViewModel(
         val profile = cacheProfile
         val stored = ids.stored
         if (cache != null && dashboard != null && profile != null && stored.isNotBlank() &&
-            !snapshot.streaming && snapshot.messages.isNotEmpty()
+            !closed.value && !snapshot.streaming && snapshot.messages.isNotEmpty()
         ) {
             runCatching { cache.saveTranscript(dashboard, profile, stored, snapshot.messages) }
         }
@@ -413,6 +426,10 @@ class ChatViewModel(
     /** The chat's row in the Chats list, once read: what a category files. */
     val listRow: StateFlow<SessionSummary?> = _listRow.asStateFlow()
 
+    val useFolders = categoryStore?.useFolders ?: MutableStateFlow(false)
+
+    fun setUseFolders(enabled: Boolean) { categoryStore?.setUseFolders(enabled) }
+
     /** The dashboard's chat categories, for the ⋯ menu's Category. */
     val categories: StateFlow<ChatCategories> = categoryStore?.categories ?: MutableStateFlow(ChatCategories())
 
@@ -425,6 +442,40 @@ class ChatViewModel(
 
     /** true once the chat was archived or deleted: the screen leaves it. */
     val closed: StateFlow<Boolean> = _closed.asStateFlow()
+
+    // The connection may already have switched profiles by the time the bubble closes.
+    private val bubbleDrafts = connection.bubbleDrafts
+    internal val bubbleProfile get() = (cacheProfile ?: activeProfile).ifBlank { "default" }
+    internal val onOriginalDashboard get() = cacheDashboard != null && cacheDashboard == connection.savedCredentials()?.baseUrl &&
+        bubbleDrafts === connection.bubbleDrafts
+
+    /** When the bubble closes after Back, only the unsent composer needs to stay. */
+    internal fun saveBubbleDraft() {
+        if (closed.value || !onOriginalDashboard) return
+        if (composer.value.isEmpty() && attachments.value.isEmpty() && replyReference.value == null) return
+        bubbleDrafts[bubbleProfile to ids.stored] = BubbleDraft(composer.value, attachments.value, replyReference.value)
+    }
+
+    internal fun restoreBubbleDraft() {
+        if (bubbleDrafts.isEmpty() || takeBubbleDraft()) return
+        // An older link to the chat learns the ID the draft was saved under only once it opens.
+        viewModelScope.launch { resolvedIds.first { takeBubbleDraft() } }
+    }
+
+    private fun takeBubbleDraft(): Boolean {
+        if (!onOriginalDashboard) return false
+        val draft = trackedSessionIds().firstNotNullOfOrNull { bubbleDrafts.remove(bubbleProfile to it) } ?: return false
+        setComposer(if (composer.value.isEmpty()) draft.text else mergeComposerDraft(composer.value, draft.text))
+        _attachments.value = draft.files + _attachments.value
+        if (_replyReference.value == null) _replyReference.value = draft.reply
+        return true
+    }
+
+    /** After Back, the chat can be archived or deleted from the list. */
+    internal fun watchRemoval() = viewModelScope.launch {
+        connection.chatRemovals.first { (profile, id) -> profile == bubbleProfile && id in trackedSessionIds() }
+        _closed.value = true
+    }
 
     /**
      * true while a chat drawn from the offline copy waits for its first
@@ -470,7 +521,7 @@ class ChatViewModel(
         hasResumed && !mustHold && (ids.live != null || ids.stored.isNotBlank())
 
     /** The profile the dashboard runs as; [activeProfile] is the chat's own when it has one. */
-    val profile: String get() = connection.savedCredentials()?.profile ?: "default"
+    val profile: String get() = connection.savedCredentials()?.profile.orEmpty().ifBlank { "default" }
 
     /**
      * The profile the chat lives in: its own when the route or the bot that
@@ -560,6 +611,8 @@ class ChatViewModel(
     /** The bot roster @mentions resolve against, read when the chat opens. */
     @Volatile private var mentionRoster: List<app.conduit.android.proto.BotProfile> = emptyList()
     @Volatile private var liveRosterLoaded: Boolean = false
+    private var rosterRead: Job? = null
+    private var startingOver: Job? = null
     @Volatile private var liveModelCatalogLoaded: Boolean = false
 
     private data class PendingSessionModel(val provider: String, val model: String, val prevProvider: String, val prevModel: String, val prevKnown: Boolean, val dashboardId: String?)
@@ -577,6 +630,8 @@ class ChatViewModel(
             seedModelFromRoster(cachedBots)
         }
         loadMentionRoster()
+        // A bot renamed or given a new picture elsewhere shows here as soon as any screen hears of it.
+        viewModelScope.launch { connection.botRosters.collect(::showRoster) }
         // A chat handed over already open has nothing to wait on; the stored
         // route's [load] answers when its resume is done.
         DiagLog.beginChat(owner = this)
@@ -677,6 +732,7 @@ class ChatViewModel(
                             applyImmediate {
                                 it.copy(busy = false, streaming = false, error = null, approval = inline)
                             }
+                            watchWaitingApproval(inline, drawn = true)
                             null
                         }
                         if (resumed != null) {
@@ -693,16 +749,18 @@ class ChatViewModel(
                                     busy = resumed.running,
                                     streaming = false,
                                     error = null,
-                                    // A resume that lists no approval of its
-                                    // own keeps a tap's inline one (the Bot
-                                    // Chat a workstream tap lands on, #145).
-                                    approval = resumed.approval ?: waitingOpen?.approval,
+                                    approval = resumed.approval,
                                 )
                                 // Pending questions and private-input prompts land after the
                                 // turn that asked them, as live requests would have put them.
                                 seedPendingPrompts(seeded, resumed, previousMessages = it.messages)
                             }
-                            notifyResumeSettled(resumed)
+                            // A resume that lists no approval of its own can still have a
+                            // tap's inline one waiting (the Bot Chat a workstream tap lands
+                            // on, #145), or one that ended before the tap.
+                            val inline = waitingOpen?.approval?.takeIf { resumed.approval == null }
+                            notifyResumeSettled(resumed, approvalInDoubt = inline != null)
+                            if (inline != null) watchWaitingApproval(inline, drawn = false)
                         }
                     }
                     is ChatSource.New -> {
@@ -1019,6 +1077,7 @@ class ChatViewModel(
             // A slash command runs as typed: the reply and any pending screenshot stay waiting.
             // As iOS, a submitted draft's staged files do not go with it.
             app.conduit.android.location.LocationHooks.messageSent?.invoke()
+            if (slash.name in START_OVER_COMMANDS) return startOver()
             _attachments.value.forEach { AttachmentStaging.delete(it) }
             _attachments.value = emptyList()
             DiagTraces.send.note(composerTap, "Slash command")
@@ -1034,8 +1093,7 @@ class ChatViewModel(
         val reference = referenceFor(text, hasAttachments = allAttachments.isNotEmpty())
         // @mentions of bots: the words go unchanged plus a note that names whom each tag means (iOS `BotMentions`).
         val mentioned = BotMentions.middlewareAnnotation(text, mentionRoster, cacheProfile) ?: text
-        // Asking for a mini app: the ```conduit-app guide goes along, hidden from the bubble.
-        val guided = withMiniAppGuidance(mentioned)
+        val guided = withChatGuidance(mentioned)
         val outbound = reference?.outboundText(guided, allAttachments.isNotEmpty()) ?: guided
         if (allAttachments.isNotEmpty()) {
             sendWithAttachments(text, outbound, HeldSendMode.Send, reference, composerAttachments, pendingEntry, voiceTurn = voiceTurn, spoken = spoken)
@@ -1044,30 +1102,28 @@ class ChatViewModel(
         sendOrHold(text, outbound, HeldSendMode.Send, reference, voiceTurn = voiceTurn, spoken = spoken)
     }
 
-    /** [text] plus the mini app guide when it asks for or tweaks an app (see [MiniAppGuidance]). */
-    private fun withMiniAppGuidance(text: String): String =
-        MiniAppGuidance.middlewareAnnotation(
-            text,
-            dashboardIdProvider(),
-            chatHasMiniApp = MiniAppGuidance.chatContainsMiniApp(_source.value.messages),
-        ) ?: text
+    private fun withChatGuidance(text: String): String =
+        ChatGuidance.middlewareAnnotation(text, dashboardIdProvider(), _source.value.messages) ?: text
 
     private fun loadMentionRoster() {
-        viewModelScope.launch {
+        rosterRead = viewModelScope.launch {
             try {
-                val snapshot = connection.botRoster() ?: return@launch
-                mentionRoster = snapshot.bots
-                _botRoster.value = mentionRoster
-                liveRosterLoaded = true
-                seedModelFromRoster(mentionRoster)
-                // The roster arrives after the first keystrokes: offer again.
-                refreshSuggestions(_composer.value)
+                showRoster(connection.botRoster() ?: return@launch)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 // A gateway without Bot Mode has no roster: mentions stay plain text.
             }
         }
+    }
+
+    private fun showRoster(snapshot: app.conduit.android.proto.BotRosterSnapshot) {
+        mentionRoster = snapshot.bots
+        _botRoster.value = mentionRoster
+        liveRosterLoaded = true
+        seedModelFromRoster(mentionRoster)
+        // The roster arrives after the first keystrokes: offer again.
+        refreshSuggestions(_composer.value)
     }
 
     private fun seedModelFromRoster(roster: List<app.conduit.android.proto.BotProfile>) {
@@ -1492,7 +1548,7 @@ class ChatViewModel(
     }
 
     /**
-     * A reply push's Reply (iOS issue 3607) or Bots Home's Ask: its words, sent in this chat as
+     * A reply push's Reply (iOS issue 3607), Bots Home's Ask or the floating bubble: its words, sent in this chat as
      * typed, once the chat has finished opening (including a transcript still
      * drawn from the offline copy). A turn already running gets them as the
      * next turn (Queue); they are never read as a slash command, carry no
@@ -1500,18 +1556,17 @@ class ChatViewModel(
      * Words that didn't go — the chat failed to open, or the send failed —
      * join the composer above what the person has typed since.
      */
-    fun sendNotificationReply(text: String) {
+    fun sendNotificationReply(text: String, spoken: Boolean = false) {
         val words = text.trim()
         if (words.isEmpty()) return
-        // The notes a typed message carries for whom it tags and for mini apps.
-        fun outbound() = withMiniAppGuidance(BotMentions.middlewareAnnotation(words, mentionRoster, cacheProfile) ?: words)
+        fun outbound() = withChatGuidance(BotMentions.middlewareAnnotation(words, mentionRoster, cacheProfile) ?: words)
         viewModelScope.launch {
             val opened = try {
-                openedChat.await()
+                awaitOpen()
             } catch (t: CancellationException) {
                 // The person left before the chat opened: the words wait in the outbox, as typed ones do.
                 if (cacheDashboard == null || connection.savedCredentials()?.baseUrl == cacheDashboard) {
-                    hold(outbound(), HeldSendMode.Send, draftText = words, clearComposer = false)
+                    hold(outbound(), HeldSendMode.Send, draftText = words, spoken = spoken, clearComposer = false)
                 }
                 throw t
             }
@@ -1525,7 +1580,7 @@ class ChatViewModel(
                 // Held like any typed message while the socket is down; the
                 // composer keeps what the person typed (the words go above it
                 // if the held send fails).
-                if (!hold(outbound, mode, draftText = notificationReplyDraft(words), clearComposer = false)) {
+                if (!hold(outbound, mode, draftText = notificationReplyDraft(words), spoken = spoken, clearComposer = false)) {
                     keepNotificationReply(words)
                 }
                 return@launch
@@ -1539,7 +1594,7 @@ class ChatViewModel(
             val localId = _source.value.messages.last().id
             val submissionId = UUID.randomUUID().toString()
             try {
-                deliver(target, mode, outbound, submissionId = submissionId)
+                deliver(target, mode, outbound, submissionId = submissionId, spoken = spoken)
             } catch (t: Throwable) {
                 if (t is CancellationException && t !is TimeoutCancellationException) throw t
                 if (t is RpcSocketClosedException) {
@@ -1551,7 +1606,7 @@ class ChatViewModel(
                             possiblySent = !certainlyNotSent(t),
                             existingId = localId,
                             draftText = notificationReplyDraft(words),
-                            clearComposer = false,
+                            spoken = spoken, clearComposer = false,
                             submissionId = submissionId,
                         )
                     ) {
@@ -1581,7 +1636,7 @@ class ChatViewModel(
         val allAttachments = listOfNotNull(pendingEntry?.attachment) + composerAttachments
         if (text.isBlank() && allAttachments.isEmpty()) return
         val reference = referenceFor(text, hasAttachments = allAttachments.isNotEmpty())
-        val guided = withMiniAppGuidance(text)
+        val guided = withChatGuidance(text)
         val outbound = reference?.outboundText(guided, allAttachments.isNotEmpty()) ?: guided
         if (allAttachments.isNotEmpty()) {
             sendWithAttachments(text, outbound, HeldSendMode.Queue, reference, composerAttachments, pendingEntry, spoken = spoken)
@@ -1601,7 +1656,7 @@ class ChatViewModel(
         val pendingEntry = screenQuestions?.takePendingEntry(trackedSessionIds(), dashboardIdProvider())
         val allAttachments = listOfNotNull(pendingEntry?.attachment) + composerAttachments
         if (text.isBlank() && allAttachments.isEmpty()) return
-        val guided = withMiniAppGuidance(text)
+        val guided = withChatGuidance(text)
         if (allAttachments.isNotEmpty()) {
             val reference = referenceFor(text, hasAttachments = true)
             val outbound = reference?.outboundText(guided, true) ?: guided
@@ -1680,6 +1735,7 @@ class ChatViewModel(
     fun submitInMode(text: String, mode: BusyInputMode) = forTap(tapped(text)) {
         val slash = if (_attachments.value.isEmpty()) Parse.parseSlashCommand(text) else null
         DiagTraces.send.note(composerTap, if (slash != null) "Slash command" else "Hermes is busy: ${mode.name}")
+        if (slash?.name in START_OVER_COMMANDS) return startOver()
         if (slash != null) runSlash(slash) else when (mode) {
             BusyInputMode.Steer -> steer(text)
             BusyInputMode.Queue -> queue(text)
@@ -1716,7 +1772,7 @@ class ChatViewModel(
         val pendingEntry = screenQuestions?.takePendingEntry(trackedSessionIds(), dashboardIdProvider())
         val allAttachments = listOfNotNull(pendingEntry?.attachment) + composerAttachments
         if (text.isBlank() && allAttachments.isEmpty()) return
-        val guided = withMiniAppGuidance(text)
+        val guided = withChatGuidance(text)
         if (allAttachments.isNotEmpty()) {
             val reference = referenceFor(text, hasAttachments = true)
             val outbound = reference?.outboundText(guided, true) ?: guided
@@ -1974,6 +2030,7 @@ class ChatViewModel(
     private suspend fun stageUploads(target: String, attachments: List<Attachment>): StagedUploads {
         val references = mutableListOf<String>()
         val images = mutableListOf<String>()
+        val pictures = attachments.count { it.kind == AttachmentKind.Image }
         val limitMegabytes = app.conduit.android.data.ChatDeviceSettings.attachmentLimitMegabytes()
         try {
             for (attachment in attachments) {
@@ -1983,7 +2040,7 @@ class ChatViewModel(
                 if (!AttachmentSizeLimit.allows(size, limitMegabytes)) {
                     throw AttachmentTooLarge(AttachmentSizeLimit.tooLargeMessage(listOf(attachment.name), limitMegabytes))
                 }
-                val prepared = if (attachment.kind == AttachmentKind.Image) AttachmentStaging.preparePicture(attachment) else null
+                val prepared = if (attachment.kind == AttachmentKind.Image) AttachmentStaging.preparePicture(attachment, pictures) else null
                 if (prepared != null) {
                     val base64 = Base64.getEncoder().encodeToString(prepared.bytes)
                     try {
@@ -2397,6 +2454,52 @@ class ChatViewModel(
         viewModelScope.launch { deliverHeld(batch, target) }
     }
 
+    /**
+     * `/new`, `/reset` and `/clear` (iOS `executeSlashCommand`): a new chat,
+     * except in a Bot Chat. That is one continuous conversation, so it is
+     * compacted instead. The draft and its files stay if nothing was done.
+     */
+    private fun startOver() {
+        if (startingOver?.isActive == true) return
+        startingOver = viewModelScope.launch {
+            fun refuse(why: String) = applyImmediate { it.copy(error = why) }
+            if (connection.state.value != SocketState.Open) {
+                return@launch refuse(tr("Reconnect to Hermes to change this conversation."))
+            }
+            val draft = _composer.value
+            val files = _attachments.value
+            fun clearDraft() {
+                if (_composer.value == draft) setComposer("")
+            }
+            // Without the roster a Bot Chat looks like any other: read it again if that failed.
+            if (!liveRosterLoaded && rosterRead?.isActive != true) loadMentionRoster()
+            rosterRead?.join()
+            val bot = ChatWorkstreamsLogic.chatBotFor(_botRoster.value, activeProfile)
+            // By its ids alone: anyone can title a chat "Bot Chat".
+            if (ChatWorkstreamsLogic.isBotChat(null, bot, trackedSessionIds(), isWorkstream = false)) {
+                if (_attachments.value.isNotEmpty()) {
+                    return@launch refuse(tr("This bot chat never resets. Remove the attachments to compact it instead."))
+                }
+                if (_source.value.busy) return@launch refuse(tr("Wait for the reply to finish"))
+                if (!canCompress || _loading.value) return@launch refuse(tr("This chat can't be compacted right now."))
+                clearDraft()
+                appendSlashNote(tr("Bot chats never reset, so this one is compacted instead: Hermes carries on from a summary with fresh context, and keeps its memory and skills. For a separate chat, start one in Chats."))
+                return@launch compressNow()
+            }
+            val created = try {
+                connection.createSession(activeProfile)
+            } catch (t: CancellationException) {
+                throw t
+            } catch (t: Throwable) {
+                return@launch refuse(dashboardErrorMessage(t))
+            }
+            files.forEach { AttachmentStaging.delete(it) }
+            _attachments.value -= files.toSet()
+            clearDraft()
+            _openChat.emit(created.stored.ifBlank { created.live.orEmpty() })
+        }
+    }
+
     /** Run a slash command and apply its action (print, send, prefill, or alias; iOS `handleSlashResult`). */
     private fun runSlash(slash: SlashInvocation) {
         var target = currentSessionTarget() ?: return
@@ -2422,6 +2525,7 @@ class ChatViewModel(
                         is SlashExecResult.Prefill -> if (!result.message.isNullOrBlank()) setComposer(result.message)
                         else -> Unit
                     }
+                    if (slash.name in Parse.sessionControlCommands) sessionControls.refresh()
                     return@launch
                 }
                 val clean = result.target.trim().trimStart('/').trim().ifEmpty { return@launch }
@@ -2437,10 +2541,10 @@ class ChatViewModel(
         applyImmediate { ChatReducer.systemNote(it, text, "slash-" + UUID.randomUUID()).copy(error = null) }
 
     /** Submits a `slash.exec` prompt directly without re-parsing as slash or touching the composer. */
-    private suspend fun sendSlashPrompt(message: String) {
+    private suspend fun sendSlashPrompt(message: String, mode: HeldSendMode = HeldSendMode.Send) {
         val outbound = BotMentions.middlewareAnnotation(message, mentionRoster, cacheProfile) ?: message
         if (mustHold) {
-            hold(outbound, HeldSendMode.Send, clearComposer = false)
+            hold(outbound, mode, clearComposer = false)
             return
         }
         val target = currentSessionTarget() ?: return
@@ -2449,21 +2553,20 @@ class ChatViewModel(
         val localId = _source.value.messages.last().id
         val submissionId = UUID.randomUUID().toString()
         try {
-            deliver(target, HeldSendMode.Send, outbound, submissionId = submissionId)
-        } catch (t: CancellationException) {
-            throw t
+            deliver(target, mode, outbound, submissionId = submissionId)
         } catch (t: RpcSocketClosedException) {
             hold(
                 outbound,
-                HeldSendMode.Send,
+                mode,
                 possiblySent = !certainlyNotSent(t),
                 existingId = localId,
                 clearComposer = false,
                 submissionId = submissionId,
             )
         } catch (t: Throwable) {
+            if (t is CancellationException && t !is TimeoutCancellationException) throw t
             applyImmediate { s ->
-                s.copy(messages = s.messages.filterNot { it.id == localId }, error = failureMessage(HeldSendMode.Send, t), busy = wasBusy)
+                s.copy(messages = s.messages.filterNot { it.id == localId }, error = failureMessage(mode, t), busy = wasBusy)
             }
         }
     }
@@ -2643,6 +2746,60 @@ class ChatViewModel(
         return executeApprovalAnswer(approval, choice)
     }
 
+    /**
+     * Asks the host whether it still waits on [inline], an approval a tap carried, and again every
+     * [WAITING_APPROVAL_CHECK_MS] while its card waits: Hermes' withdrawal names the request, which such a card
+     * doesn't know. One not [drawn] yet is drawn unless the host says it ended, or the chat has its own by then.
+     */
+    private fun watchWaitingApproval(inline: Approval, drawn: Boolean) {
+        waitingApprovalWatch?.cancel()
+        waitingApprovalWatch = viewModelScope.launch {
+            var shown = drawn
+            while (true) {
+                var hasList = true
+                val stands = if (shown && !onScreen) {
+                    true
+                } else {
+                    try {
+                        connection.waitingApprovalStands(inline, activeProfile).also { hasList = it != null }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Throwable) {
+                        null
+                    }
+                }
+                if (!shown) {
+                    if (stands == false) {
+                        settleWaitingApproval(inline)
+                        return@launch
+                    }
+                    if (_source.value.approval != null) return@launch
+                    applyImmediate { it.copy(approval = inline) }
+                    shown = true
+                }
+                val card = _source.value.approval
+                if (card == null || card.status == ApprovalStatus.Expired || !card.asksSameAs(inline)) return@launch
+                // While an answer is on its way, that answer says how it went.
+                if (stands == false && card.status == ApprovalStatus.Pending) {
+                    applyImmediate { ChatReducer.expireApproval(it, inline, waitingAnswerError) }
+                    settleWaitingApproval(inline)
+                    return@launch
+                }
+                if (!hasList) return@launch
+                delay(WAITING_APPROVAL_CHECK_MS)
+            }
+        }
+    }
+
+    /** Nothing waits on [approval] any more: its notification and its mark in the chat list go. */
+    private fun settleWaitingApproval(approval: Approval) = onNotificationEvent(
+        ChatNotificationEvent.ApprovalSettled(
+            profile = activeProfile,
+            sessionIds = trackedSessionIds(approval.sessionId),
+            requestId = approval.requestId.takeIf { it.isNotBlank() },
+        ),
+    )
+
     private suspend fun executeApprovalAnswer(approval: Approval, choice: String): Boolean {
         if (approval.answerViaWaitingPost) {
             // Drawn from a push/row because its chat named no resumable
@@ -2658,30 +2815,31 @@ class ChatViewModel(
             } catch (_: Throwable) {
                 ApprovalAnswerOutcome.Failed
             }
+            val failure = NotificationActions.notSent(outcome, approve = postChoice != "deny")?.body
+                ?: approvalFailure(IllegalStateException("waiting approval unanswered"))
+            if (outcome != ApprovalAnswerOutcome.Answered && outcome != ApprovalAnswerOutcome.NotWaiting) {
+                waitingAnswerError = failure
+            }
             applyImmediate { s ->
                 val shown = s.approval
                 if (shown != null && shown.asksSameAs(approval)) {
                     if (outcome == ApprovalAnswerOutcome.Answered) {
                         s.copy(approval = null)
+                    } else if (outcome == ApprovalAnswerOutcome.NotWaiting) {
+                        // Its answer would be refused every time: the card says so and takes no more.
+                        ChatReducer.expireApproval(s, approval, waitingAnswerError)
+                    } else if (outcome == ApprovalAnswerOutcome.Changed) {
+                        // The chat waits on another command: this card ended too, and the banner says why.
+                        ChatReducer.expireApproval(s, approval).copy(error = failure)
                     } else {
-                        s.copy(
-                            approval = shown.copy(status = ApprovalStatus.Pending),
-                            error = NotificationActions.notSent(outcome, approve = postChoice != "deny")?.body
-                                ?: approvalFailure(IllegalStateException("waiting approval unanswered")),
-                        )
+                        s.copy(approval = shown.copy(status = ApprovalStatus.Pending), error = failure)
                     }
                 } else {
                     s
                 }
             }
             if (outcome == ApprovalAnswerOutcome.Answered || outcome == ApprovalAnswerOutcome.NotWaiting) {
-                onNotificationEvent(
-                    ChatNotificationEvent.ApprovalSettled(
-                        profile = activeProfile,
-                        sessionIds = trackedSessionIds(approval.sessionId),
-                        requestId = approval.requestId.takeIf { it.isNotBlank() },
-                    ),
-                )
+                settleWaitingApproval(approval)
             }
             return outcome == ApprovalAnswerOutcome.Answered
         }
@@ -2699,13 +2857,7 @@ class ChatViewModel(
                     s
                 }
             }
-            onNotificationEvent(
-                ChatNotificationEvent.ApprovalSettled(
-                    profile = activeProfile,
-                    sessionIds = trackedSessionIds(approval.sessionId),
-                    requestId = approval.requestId.takeIf { it.isNotBlank() },
-                ),
-            )
+            settleWaitingApproval(approval)
             true
         } catch (e: CancellationException) {
             throw e
@@ -2936,8 +3088,9 @@ class ChatViewModel(
         loadContextBreakdown()
     }
 
-    /** A resume or `session.info` snapshot seeds the ring, cache pill, and session model. */
+    /** A resume or `session.info` snapshot seeds the ring, cache pill, and session model, and has the dock read again. */
     private fun seedContext(resumed: Resumed) {
+        viewModelScope.launch { sessionControls.refresh() }
         val context = resumed.context
         _contextMeter.update {
             it.copy(
@@ -3254,7 +3407,7 @@ class ChatViewModel(
         _pinned.value = pinned
         viewModelScope.launch {
             try {
-                connection.setPinned(target, pinned, activeProfile)
+                connection.setPinnedFromChat(target, pinned, activeProfile)
             } catch (t: Throwable) {
                 val where = if (pinned) "Pinned on this phone only." else "Unpinned on this phone only."
                 applyImmediate { it.copy(error = "$where ${reason(t)}") }
@@ -3484,8 +3637,12 @@ class ChatViewModel(
         if (event is StreamEvent.Notice) return applyNotice(event)
         if (event is StreamEvent.NoticeClear) return applyNoticeClear(event)
         if (!forThisChat) return
+        if (event is StreamEvent.SessionControl) return sessionControls.apply(event.snapshot)
         if (event is StreamEvent.TitleChanged) {
             event.title.trim().takeIf { it.isNotEmpty() }?.let { _title.value = it }
+        }
+        if (event is StreamEvent.ApprovalWithdrawn) {
+            _source.value.approval?.takeIf { it.answerViaWaitingPost }?.let { watchWaitingApproval(it, drawn = true) }
         }
         val filtered = silenceFilter.filter(event)
         if (filtered.isEmpty()) return
@@ -3914,7 +4071,7 @@ class ChatViewModel(
         cacheWrite = viewModelScope.launch {
             delay(CACHE_WRITE_DELAY_MS)
             val snapshot = _state.value
-            if (snapshot.streaming || snapshot.messages.isEmpty()) return@launch
+            if (closed.value || snapshot.streaming || snapshot.messages.isEmpty()) return@launch
             withContext(ioDispatcher) {
                 cache.saveTranscript(dashboard, profile, stored, snapshot.messages)
             }
@@ -3940,9 +4097,10 @@ class ChatViewModel(
         return if (canonicalIds.any { it in base }) base + canonicalIds else base
     }
 
-    private fun notifyResumeSettled(resumed: Resumed) {
+    /** [approvalInDoubt]: a tap's approval is still being asked about, which settles its own notification. */
+    private fun notifyResumeSettled(resumed: Resumed, approvalInDoubt: Boolean = false) {
         val sessions = trackedSessionIds()
-        if (resumed.approval == null && _source.value.approval == null) {
+        if (!approvalInDoubt && resumed.approval == null && _source.value.approval == null) {
             onNotificationEvent(
                 ChatNotificationEvent.ApprovalSettled(activeProfile, sessions, requestId = null, passiveResume = true),
             )
@@ -3955,6 +4113,9 @@ class ChatViewModel(
     companion object {
         /** Coalescing window: at most one state emission per 50 ms while streaming. */
         const val COALESCE_MS = 50L
+
+        /** Between checks that the host still waits on an approval drawn from its notification. */
+        const val WAITING_APPROVAL_CHECK_MS = 20_000L
 
         /** Pause after the last change before the offline copy is written. */
         const val CACHE_WRITE_DELAY_MS = 500L
@@ -3973,6 +4134,7 @@ class ChatViewModel(
         val APPROVAL_CHOICES = ChatReducer.APPROVAL_CHOICES
 
         private const val MAX_SLASH_ALIAS_DEPTH = 4
+        private val START_OVER_COMMANDS = setOf("new", "reset", "clear")
 
         /** `UNKNOWN_OPERATION`: Hermes no longer waits on that connect card (`tui_gateway/connector_refusals.py`). */
         private const val UNKNOWN_OPERATION_CODE = 4004

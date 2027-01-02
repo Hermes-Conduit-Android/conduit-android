@@ -10,10 +10,10 @@
         android:id="@+id/agent_text_label"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:ellipsize="end"
-        android:maxLines="1"
-        android:textColor="#99FFFFFF"
+        style="@style/AgentWidgetNote"
         android:textSize="10sp" />
+
+    <include layout="@layout/widget_agent_headline" />
 
     <TextView
         android:id="@+id/agent_text_value"
@@ -21,6 +21,18 @@
         android:layout_height="wrap_content"
         android:ellipsize="end"
         android:maxLines="4"
-        android:textColor="@android:color/white"
+        android:textColor="@color/widget_agent_text"
         android:textSize="14sp" />
+
+    <TextView
+        android:id="@+id/agent_text_quote"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:ellipsize="end"
+        android:fontFamily="serif"
+        android:maxLines="4"
+        android:textColor="@color/widget_agent_text"
+        android:textSize="15sp"
+        android:textStyle="italic"
+        android:visibility="gone" />
 </LinearLayout>

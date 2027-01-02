@@ -19,4 +19,52 @@
         <item name="android:backgroundDimEnabled">false</item>
         <item name="android:windowAnimationStyle">@null</item>
     </style>
+    <!-- Labels, captions and the footer of an agent-built home-screen widget. -->
+    <style name="AgentWidgetNote">
+        <item name="android:ellipsize">end</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:textColor">@color/widget_agent_text_secondary</item>
+    </style>
+    <style name="AgentWidgetFill">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:src">@drawable/widget_agent_background</item>
+        <item name="android:scaleType">fitXY</item>
+        <item name="android:importantForAccessibility">no</item>
+        <item name="android:visibility">gone</item>
+    </style>
+    <style name="AgentWidgetSlot">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginStart">4dp</item>
+    </style>
+    <style name="AgentWidgetPillFill" parent="AgentWidgetFill">
+        <item name="android:src">@drawable/widget_agent_pill</item>
+    </style>
+    <style name="AgentWidgetAction">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:minWidth">48dp</item>
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:paddingTop">8dp</item>
+        <item name="android:paddingBottom">8dp</item>
+        <item name="android:background">@drawable/widget_agent_pill</item>
+        <item name="android:gravity">center</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:maxLines">2</item>
+        <item name="android:textColor">@color/widget_agent_text</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
+    <!-- A list's lines after the first ones. Their layout's weight makes them shrink when the widget is too short for all
+         its blocks, so what comes after the list stays in view. The margin and the missing font padding keep the lines evenly spaced. -->
+    <style name="AgentWidgetListRest">
+        <item name="android:layout_marginTop">-3dp</item>
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:paddingBottom">3dp</item>
+        <item name="android:textColor">@color/widget_agent_text</item>
+        <item name="android:textSize">13sp</item>
+    </style>
 </resources>

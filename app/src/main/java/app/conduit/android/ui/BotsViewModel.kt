@@ -27,6 +27,9 @@ import app.conduit.android.data.BotSearch
 import app.conduit.android.data.BotWorkSnapshot
 import app.conduit.android.data.BotWorkStore
 import app.conduit.android.data.ChatCache
+import app.conduit.android.data.CombinedDashboard
+import app.conduit.android.data.DashboardMark
+import app.conduit.android.data.KeptDashboard
 import app.conduit.android.data.NeedsYouItem
 import app.conduit.android.data.NeedsYouKind
 import app.conduit.android.data.NeedsYouStore
@@ -43,17 +46,57 @@ import androidx.compose.ui.graphics.asImageBitmap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Where an Ask goes: a bot's profile and its Bot Chat's stored id. */
-data class AskedChat(val profile: String, val stored: String)
+/**
+ * The rest of the combined group on Bots Home (iOS stage 4c): the other dashboards' bots, with what
+ * is known of each by [BotProfile.key], mixed with this dashboard's in the group's one order.
+ */
+data class CombinedBots(
+    /** Every combined dashboard's badge, in Saved Dashboards order. */
+    val marks: List<DashboardMark> = emptyList(),
+    val onScreenId: String? = null,
+    val bots: List<BotProfile> = emptyList(),
+    val statuses: Map<String, BotPortraitStatus> = emptyMap(),
+    val waitingChatTitles: Map<String, String> = emptyMap(),
+    val pictures: Map<String, ImageBitmap> = emptyMap(),
+    val moving: Map<String, ByteArray> = emptyMap(),
+    val opening: String? = null,
+    val asked: AskedChat? = null,
+    val lastReplies: Map<String, BotLastReply> = emptyMap(),
+    val error: String? = null,
+    val notice: String? = null,
+    /** Kept on this phone by dashboard and bot; each Hermes keeps its own order for its own bots. */
+    val order: BotOrder = BotOrder(),
+) {
+    private fun dashboardOf(bot: BotProfile): String? = bot.dashboardId ?: onScreenId
+
+    fun mark(bot: BotProfile): DashboardMark? = marks.firstOrNull { it.dashboardId == dashboardOf(bot) }
+
+    fun orderKey(bot: BotProfile): String = "${dashboardOf(bot)}\u001F${bot.name}"
+
+    /** [own] and the others' visible bots; until arranged, a dashboard's follow in Saved Dashboards order. */
+    fun arrange(own: List<BotProfile>): List<BotProfile> {
+        val all = own + bots.filterNot { it.isHiddenByMeta }
+        val bySaved = marks.flatMap { mark -> all.filter { dashboardOf(it) == mark.dashboardId } }
+        return order.arrange(bySaved, ::orderKey)
+    }
+}
+/** The bots whose statuses are read, by name: a changed one means reading them again. */
+internal fun shownNames(roster: List<BotProfile>): List<String> = roster.filterNot { it.isHiddenByMeta }.map { it.name }
+
+/** Where an Ask goes: a bot's profile and its Bot Chat's stored id, on another combined dashboard when one is named. */
+data class AskedChat(val profile: String, val stored: String, val dashboardId: String? = null)
 
 /** What Bots Home shows (iOS `V2BotsView` + `BotRosterView`). */
 data class BotsUiState(
@@ -87,14 +130,47 @@ data class BotsUiState(
     val categoryOrder: BotOrder = BotOrder(),
     /** Folded headings by key, on this device only. */
     val folded: Set<String> = emptySet(),
+    /** The combined group's other bots; null while there is no group. */
+    val combined: CombinedBots? = null,
 ) {
+    fun statusOf(bot: BotProfile): BotPortraitStatus? =
+        if (bot.dashboardId == null) statuses[bot.name] else combined?.statuses?.get(bot.key)
+
+    fun waitingTitleOf(bot: BotProfile): String? =
+        if (bot.dashboardId == null) waitingChatTitles[bot.name] else combined?.waitingChatTitles?.get(bot.key)
+
+    fun pictureOf(bot: BotProfile): ImageBitmap? =
+        if (bot.dashboardId == null) pictures[bot.name] else combined?.pictures?.get(bot.key)
+
+    fun movingOf(bot: BotProfile): ByteArray? =
+        if (bot.dashboardId == null) moving[bot.name] else combined?.moving?.get(bot.key)
+
+    fun isOpening(bot: BotProfile): Boolean =
+        bot.key == if (bot.dashboardId == null) opening else combined?.opening
+
+    /** What [bot] last said in its Bot Chat, once read. */
+    fun lastReplyOf(bot: BotProfile): BotLastReply? = bot.canonicalSession?.id?.let { chat ->
+        if (bot.dashboardId == null) lastReplies[chat] else combined?.lastReplies?.get("${bot.dashboardId}\u001F$chat")
+    }
+
+    /** Whether some bot's chat is being opened, on any dashboard. */
+    val opensChat: Boolean get() = opening != null || combined?.opening != null
+
+    /** What the shown order names [bot] by. */
+    fun orderKey(bot: BotProfile): String = combined?.orderKey(bot) ?: bot.name
+
+    /** Bots hidden by their own settings, behind the disclosure. */
+    val hidden: List<BotProfile>
+        get() = BotProfile.displayOrder((roster + combined?.bots.orEmpty()).filter { it.isHiddenByMeta })
+
     /**
      * The bots Bots Home can draw: not hidden by their own settings, in the
      * person's order with pinned bots first, each group in that order (iOS
      * `AppState.orderedBots`).
      */
     val visible: List<BotProfile> get() {
-        val arranged = order.arrange(BotProfile.displayOrder(roster.filter { !it.isHiddenByMeta })) { it.name }
+        val own = order.arrange(BotProfile.displayOrder(roster.filter { !it.isHiddenByMeta })) { it.name }
+        val arranged = combined?.arrange(own) ?: own
         return arranged.filter { it.isPinned } + arranged.filterNot { it.isPinned }
     }
 
@@ -144,17 +220,83 @@ class BotsViewModel(
     private val rosterCache: ChatCache? = null,
     /** The dashboard address [rosterCache] keeps the roster under; null when none is known. */
     private val rosterDashboard: () -> String? = { null },
+    /** The connected combined group; its other dashboards' bots join this list. Null keeps to one dashboard. */
+    group: StateFlow<List<CombinedDashboard>>? = null,
+    private val groupOrderStore: BotOrderStore? = null,
+    /** One kept dashboard's bots, read and managed over its own connection. */
+    private val botsOf: ((KeptDashboard) -> BotsViewModel)? = null,
+    /** Reads statuses with each roster, for a kept dashboard no screen asks for. */
+    private val readsStatusesWithRoster: Boolean = false,
     /** A bot was deleted, and its profile's chats with it. */
     private val onBotDeleted: (profile: String) -> Unit = {},
     /** Reads the newest reply in a chat's saved history; null when there is none to show. */
     private val lastReply: suspend (sessionId: String, profile: String) -> BotLastReply? = { _, _ -> null },
     /** Hands words typed on Bots Home to the chat that is about to open. */
-    private val sendToChat: (stored: String, text: String) -> Unit = ChatReplyHandoff::put,
+    private val sendToChat: (stored: String, text: String) -> Unit = { stored, text -> ChatReplyHandoff.put(null, stored, text) },
 ) : ViewModel() {
 
     /** What is typed in a bot's Ask field, by profile name: kept here so a rotation or another tab keeps it. */
     val askDrafts = mutableStateMapOf<String, String>()
     private var askJob: kotlinx.coroutines.Job? = null
+
+
+    private val others = LinkedHashMap<String, Pair<KeptDashboard, BotsViewModel>>()
+
+    /** The bots of the combined dashboard [id], or these for none. Null once that one isn't connected any more. */
+    fun on(id: String?): BotsViewModel? = if (id == null) this else others[id]?.second
+
+    /** Runs [act] on the dashboard [bot] lives on when that isn't this one; false leaves it to this one. */
+    private fun actedElsewhere(bot: BotProfile, act: BotsViewModel.(BotProfile) -> Unit): Boolean {
+        val id = bot.dashboardId ?: return false
+        others[id]?.second?.act(bot.copy(dashboardId = null))
+        return true
+    }
+
+    private suspend fun followGroup(members: List<CombinedDashboard>) {
+        val kept = members.mapNotNull { it.kept }
+        val gone = others.filterValues { (dashboard, _) -> dashboard !in kept }
+        gone.forEach { (id, other) ->
+            others.remove(id)
+            other.second.viewModelScope.cancel()
+        }
+        if (kept.isEmpty()) {
+            _state.update { it.copy(combined = null) }
+            return
+        }
+        val bots = kept.map { dashboard ->
+            others.getOrPut(dashboard.id) { dashboard to checkNotNull(botsOf)(dashboard) }.second.state
+        }
+        combine(bots) { it.toList() }.collect { states ->
+            val byId = kept.map { it.id }.zip(states)
+            fun <T> keyed(values: (BotsUiState) -> Map<String, T>): Map<String, T> =
+                byId.flatMap { (id, bots) -> values(bots).map { (name, value) -> "$id\u001F$name" to value } }.toMap()
+            _state.update {
+                it.copy(
+                    combined = CombinedBots(
+                        marks = members.map { member -> member.mark },
+                        onScreenId = members.firstOrNull { member -> member.kept == null }?.id,
+                        bots = byId.flatMap { (id, bots) ->
+                            BotProfile.displayOrder(bots.roster).map { bot -> bot.copy(dashboardId = id) }
+                        },
+                        statuses = keyed(BotsUiState::statuses),
+                        waitingChatTitles = keyed(BotsUiState::waitingChatTitles),
+                        pictures = keyed(BotsUiState::pictures),
+                        moving = keyed(BotsUiState::moving),
+                        asked = byId.firstNotNullOfOrNull { (id, bots) -> bots.asked?.copy(dashboardId = id) },
+                        lastReplies = keyed(BotsUiState::lastReplies),
+                        opening = byId.firstNotNullOfOrNull { (id, bots) -> bots.opening?.let { name -> "$id\u001F$name" } },
+                        error = states.firstNotNullOfOrNull(BotsUiState::error),
+                        notice = states.firstNotNullOfOrNull(BotsUiState::notice),
+                        order = it.combined?.order ?: BotOrder(groupOrderStore?.load().orEmpty()),
+                    ),
+                )
+            }
+        }
+    }
+
+    override fun onCleared() {
+        others.values.forEach { (_, bots) -> bots.viewModelScope.cancel() }
+    }
 
     private var statusJob: kotlinx.coroutines.Job? = null
     private var pendingStatusRefresh: Boolean = false
@@ -176,7 +318,8 @@ class BotsViewModel(
             pendingStatusRefresh = true
             return
         }
-        val bots = _state.value.visible.map { it.name }
+        // This dashboard's bots alone: the group's others are asked over their own connections.
+        val bots = _state.value.roster.filterNot { it.isHiddenByMeta }.map { it.name }
         if (bots.isEmpty()) return
         pendingStatusRefresh = false
         statusJob = viewModelScope.launch {
@@ -386,8 +529,10 @@ class BotsViewModel(
         },
     )
 
-    /** The pictures being fetched or fetched already for the roster's current `has_avatar` set. */
-    private val pictureRequested = HashSet<String>()
+    /** The pictures being fetched or fetched already, each with its revision; null when that wasn't known. */
+    private val pictureRequested = HashMap<String, String?>()
+    private val pictureJobs = HashMap<String, kotlinx.coroutines.Job>()
+    private var rosterJob: kotlinx.coroutines.Job? = null
 
     /** Whether this Hermes injects the bot-to-bot protocol into every session itself. */
     private var serverInjectsProtocol = false
@@ -404,23 +549,70 @@ class BotsViewModel(
         }
         // A saved sign-in's socket opens later: load again once it reopens.
         viewModelScope.launch { connection.reconnected.collect { reload() } }
+        // A chat, the app coming back to the front or a picture that changed on the host brings a newer one.
+        viewModelScope.launch {
+            connection.botRosters.collect { snapshot ->
+                val before = shownNames(_state.value.roster)
+                _state.update { it.copy(roster = snapshot.bots, loading = false, loadFailed = false) }
+                loadPictures(snapshot.bots)
+                if (readsStatusesWithRoster && shownNames(snapshot.bots) != before) refreshStatuses()
+            }
+        }
         // React live to shared workstream snapshots, waiting items, and plugin capability updates.
         botWorkStore?.let { store ->
             viewModelScope.launch { store.state.collect { recomputeStatuses() } }
         }
         needsYouStore?.let { store ->
-            viewModelScope.launch { store.items.collect { recomputeStatuses() } }
+            viewModelScope.launch {
+                var before = emptySet<String>()
+                store.items.collect { items ->
+                    recomputeStatuses()
+                    // A wait that ended leaves the bots' chats as they were last read, still waiting: read them again.
+                    val listed = items.mapTo(HashSet()) { it.id }
+                    val ended = before.any { it !in listed }
+                    before = listed
+                    if (ended) refreshStatuses()
+                }
+            }
         }
-        viewModelScope.launch { connection.pluginCapabilities.collect { recomputeStatuses() } }
+        viewModelScope.launch {
+            connection.pluginCapabilities.collect { if (readsStatusesWithRoster) refreshStatuses() else recomputeStatuses() }
+        }
+        group?.let { dashboards -> viewModelScope.launch { dashboards.collectLatest(::followGroup) } }
         reload()
     }
 
-    fun reload() {
+    /** Bots Home came up: the other dashboards' statuses are read once too. */
+    fun refreshOtherStatuses() = others.values.forEach { (_, bots) -> bots.refreshStatuses() }
+
+    /** A pull on Bots Home: this dashboard's bots and the group's, each over its own connection, every picture included. */
+    fun refresh() {
+        reload(everyPicture = true)
+        refreshStatuses()
+        others.values.forEach { (_, bots) -> bots.refresh() }
+    }
+
+    /** Reads the bots' names and pictures again while Bots Home shows, unless a read is out already. */
+    fun recheckRoster() {
+        others.values.forEach { (_, bots) -> bots.recheckRoster() }
+        if (rosterJob?.isActive == true || connection.state.value != SocketState.Open) return
+        rosterJob = viewModelScope.launch {
+            try {
+                connection.botRoster() // shown from `botRosters`
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // What shows stays.
+            }
+        }
+    }
+
+    fun reload(everyPicture: Boolean = false) {
         if (connection.state.value != SocketState.Open) {
             // Say it is loading until the socket opens; `reconnected` loads then.
             return
         }
-        viewModelScope.launch {
+        rosterJob = viewModelScope.launch {
             _state.update { it.copy(loading = it.roster.isEmpty(), loadFailed = false) }
             try {
                 val snapshot = connection.botRoster()
@@ -431,8 +623,8 @@ class BotsViewModel(
                 if (snapshot != null) {
                     rosterDashboard()?.let { rosterCache?.saveBots(it, snapshot) }
                     serverInjectsProtocol = snapshot.supportsBotProtocol
-                    loadPictures(snapshot.bots)
-                    recomputeStatuses()
+                    loadPictures(snapshot.bots, again = everyPicture)
+                    if (readsStatusesWithRoster) refreshStatuses() else recomputeStatuses()
                     scheduleOrderSync(delayMillis = 0)
                     scheduleCategorySync(delayMillis = 0)
                     onBotsIndexed?.invoke(snapshot.bots)
@@ -453,10 +645,14 @@ class BotsViewModel(
 
     fun setQuery(query: String) = _state.update { it.copy(query = query) }
 
-    fun clearError() = _state.update { it.copy(error = null) }
+    fun clearError() {
+        _state.update { it.copy(error = null) }
+        others.values.forEach { (_, bots) -> bots.clearError() }
+    }
 
     /** Opens [bot]'s Bot Chat; [onOpen] gets the stored id and the bot's profile (its chat's state.db). */
     fun openChat(bot: BotProfile, onOpen: (String, String?) -> Unit) {
+        if (actedElsewhere(bot) { openChat(it, onOpen) }) return
         if (_state.value.opening != null) return
         // Not connected yet: open the chat the roster names straight away, so a
         // message typed there waits and goes out once connected.
@@ -478,6 +674,7 @@ class BotsViewModel(
      * [BotsUiState.asked] has the screen open it. The words stay in the field until [takeAsked].
      */
     fun ask(bot: BotProfile) {
+        if (actedElsewhere(bot) { ask(it) }) return
         if (askDrafts[bot.name].isNullOrBlank() || _state.value.opening != null) return
         val notSent = tr("Conduit couldn't confirm that chat on Hermes, so nothing was sent. Try again.")
         if (connection.state.value != SocketState.Open) return _state.update { it.copy(error = notSent) }
@@ -493,7 +690,8 @@ class BotsViewModel(
 
     /** The chat an Ask found, once: its words leave the field for that chat as the screen opens it. */
     fun takeAsked(): AskedChat? {
-        val asked = _state.value.asked ?: return null
+        val asked = _state.value.asked
+            ?: return others.firstNotNullOfOrNull { (id, other) -> other.second.takeAsked()?.copy(dashboardId = id) }
         _state.update { it.copy(asked = null, opening = null) }
         askDrafts.remove(asked.profile)?.let { sendToChat(asked.stored, it.trim()) }
         return asked
@@ -501,6 +699,7 @@ class BotsViewModel(
 
     /** The person left before the chat was found: nothing is sent and the words stay in the field. */
     fun cancelAsk() {
+        others.values.forEach { (_, bots) -> bots.cancelAsk() }
         if (askJob?.isActive != true && _state.value.asked == null) return
         askJob?.cancel()
         _state.update { it.copy(asked = null, opening = null) }
@@ -508,6 +707,10 @@ class BotsViewModel(
 
     /** Reads [bot]'s last reply again. One already shown stays when the read fails or finds none. */
     suspend fun refreshLastReply(bot: BotProfile) {
+        if (bot.dashboardId != null) {
+            others[bot.dashboardId]?.second?.refreshLastReply(bot.copy(dashboardId = null))
+            return
+        }
         val chat = bot.canonicalSession ?: return
         val reply = lastReply(chat.resolvedId?.ifEmpty { null } ?: chat.id, bot.name) ?: return
         _state.update { it.copy(lastReplies = it.lastReplies + (chat.id to reply)) }
@@ -515,24 +718,39 @@ class BotsViewModel(
 
     // --- pictures (iOS `loadBotAvatarIfNeeded`) ---
 
-    /** Reads the pictures of the bots that have one and aren't read yet. */
-    private fun loadPictures(bots: List<BotProfile>) {
+    /** Reads the pictures of the bots that have one and aren't read yet, or whose picture changed; [again] reads each. */
+    private fun loadPictures(bots: List<BotProfile>, again: Boolean = false) {
         for (bot in bots) {
             if (!bot.hasAvatar) {
                 // A picture removed elsewhere stops showing, on disk too.
-                if (pictureRequested.remove(bot.name)) dropPicture(bot.name)
+                pictureJobs.remove(bot.name)?.cancel()
+                pictureRequested -= bot.name
+                dropPicture(bot.name)
                 pictureStore?.let { store ->
                     viewModelScope.launch(Dispatchers.IO) { store.remove(bot.name) }
                 }
                 continue
             }
-            if (!pictureRequested.add(bot.name)) continue
-            fetchPicture(bot.name)
+            val revision = bot.pictureRevision
+            if (bot.name in pictureRequested && !again) {
+                val seen = pictureRequested[bot.name]
+                if (revision == null || revision == seen) continue
+                if (seen == null && pictureStore == null) {
+                    // Read from the host this run, so it is the picture the first revision names.
+                    pictureRequested[bot.name] = revision
+                    continue
+                }
+            }
+            pictureRequested[bot.name] = revision
+            fetchPicture(bot.name, revision, forceRefresh = again)
         }
     }
 
-    private fun fetchPicture(name: String, forceRefresh: Boolean = false) {
-        viewModelScope.launch {
+    /** [replaced]: the person just gave the bot a new picture here, so the stored one must not come back. */
+    private fun fetchPicture(name: String, revision: String?, forceRefresh: Boolean = false, replaced: Boolean = false) {
+        // An older picture must not arrive after the newer one.
+        pictureJobs.remove(name)?.cancel()
+        pictureJobs[name] = viewModelScope.launch {
             val store = pictureStore
             val bytes = if (store == null) {
                 try {
@@ -543,20 +761,21 @@ class BotsViewModel(
                     null
                 }
             } else {
-                // A forced read (the picker just uploaded a new picture)
-                // drops the stored copy first, so a failed re-read can
-                // never resurrect the old picture from disk.
-                if (forceRefresh) withContext(Dispatchers.IO) { store.remove(name) }
+                // Dropped first, so a failed re-read can never resurrect
+                // the old picture from disk.
+                if (replaced) withContext(Dispatchers.IO) { store.remove(name) }
                 store.resolve(
                     name,
                     fetch = { connection.botAvatar(name) },
                     scope = viewModelScope,
-                    forceRefresh = forceRefresh,
+                    forceRefresh = forceRefresh || replaced,
+                    revision = revision,
                     onRefreshed = { fresh -> publishPicture(name, fresh) },
                 )
             }
             val shown = bytes != null && publishPicture(name, bytes)
-            if (!shown) {
+            val outdated = withContext(Dispatchers.IO) { pictureStore?.isOutdated(name, revision) == true }
+            if (!shown || outdated) {
                 // Read again with the next roster.
                 pictureRequested.remove(name)
             }
@@ -582,19 +801,26 @@ class BotsViewModel(
         return true
     }
 
-    private fun dropPicture(name: String) =
+    private fun dropPicture(name: String) {
+        if (name !in _state.value.pictures) return
         _state.update { it.copy(pictures = it.pictures - name, moving = it.moving - name) }
+    }
 
     /** Reads [name]'s picture again after the person changed it. */
     fun reloadPicture(name: String) {
-        pictureRequested.add(name)
-        fetchPicture(name, forceRefresh = true)
+        pictureRequested[name] = null
+        fetchPicture(name, revision = null, replaced = true)
     }
 
     // --- order (iOS `AppState+BotOrder`) ---
 
-    /** A portrait dropped before [target] (null: at the end), among the bots [shown]. */
-    fun moveBot(moved: String, before: String?, shown: List<String>) = setOrder(_state.value.order.moving(moved, before, shown))
+    /** A portrait dropped before [target] (null: at the end), among the bots [shown], all by [BotsUiState.orderKey]. */
+    fun moveBot(moved: String, before: String?, shown: List<String>) {
+        val combined = _state.value.combined ?: return setOrder(_state.value.order.moving(moved, before, shown))
+        val order = combined.order.moving(moved, before, shown)
+        _state.update { it.copy(combined = it.combined?.copy(order = order)) }
+        groupOrderStore?.save(order.names)
+    }
 
     /** Moves [name] one place earlier (-1) or later (+1) among [shown]: Reorder Bots' steps. */
     fun stepBot(name: String, delta: Int, shown: List<String>) {
@@ -665,19 +891,26 @@ class BotsViewModel(
         val folded = BotCategoryOps.refolding(_state.value.folded, old, new)
         _state.update { it.copy(folded = folded) }
         categoryStore?.saveFolded(folded)
+        refile(old, new)
+    }
+
+    /** Files every bot under [old] under [to] instead (null: takes them out), on each dashboard that has some. */
+    private fun refile(old: String, to: String?) {
         manage { manager ->
-            manager.refile(old, new, _state.value.roster)?.let { message -> _state.update { it.copy(error = message) } }
+            manager.refile(old, to, _state.value.roster)?.let { message -> _state.update { it.copy(error = message) } }
         }
+        others.values.forEach { (_, bots) -> bots.refile(old, to) }
     }
 
     /** Deletes a category: its bots go back to Other; nothing else changes. */
-    fun deleteCategory(name: String) = manage { manager ->
-        manager.refile(name, null, _state.value.roster)?.let { message -> _state.update { it.copy(error = message) } }
-    }
+    fun deleteCategory(name: String) = refile(name, null)
 
     /** Files [bot] under [name] (null: takes it out of its category). */
-    fun fileBot(bot: BotProfile, name: String?) = manage { manager ->
-        manager.fileUnder(bot, name, _state.value.roster)?.let { message -> _state.update { it.copy(error = message) } }
+    fun fileBot(bot: BotProfile, name: String?) {
+        if (actedElsewhere(bot) { fileBot(it, name) }) return
+        manage { manager ->
+            manager.fileUnder(bot, name, _state.value.roster)?.let { message -> _state.update { it.copy(error = message) } }
+        }
     }
 
     /** The categories a bot can be filed under, in the headings' order. */
@@ -687,7 +920,10 @@ class BotsViewModel(
 
     fun showNotice(message: String) = _state.update { it.copy(notice = message) }
 
-    fun clearNotice() = _state.update { it.copy(notice = null) }
+    fun clearNotice() {
+        _state.update { it.copy(notice = null) }
+        others.values.forEach { (_, bots) -> bots.clearNotice() }
+    }
 
     private suspend fun afterWrite() {
         // The roster read again so what was written shows.
@@ -704,30 +940,43 @@ class BotsViewModel(
         }
     }
 
-    fun setPinned(bot: BotProfile, pinned: Boolean) = manage { manager ->
-        manager.setPinned(bot, pinned)?.let { message -> _state.update { it.copy(error = message) } }
+    fun setPinned(bot: BotProfile, pinned: Boolean) {
+        if (actedElsewhere(bot) { setPinned(it, pinned) }) return
+        manage { manager ->
+            manager.setPinned(bot, pinned)?.let { message -> _state.update { it.copy(error = message) } }
+        }
     }
 
-    fun setHidden(bot: BotProfile, hidden: Boolean) = manage { manager ->
-        manager.setHidden(bot, hidden)?.let { message -> _state.update { it.copy(error = message) } }
+    fun setHidden(bot: BotProfile, hidden: Boolean) {
+        if (actedElsewhere(bot) { setHidden(it, hidden) }) return
+        manage { manager ->
+            manager.setHidden(bot, hidden)?.let { message -> _state.update { it.copy(error = message) } }
+        }
     }
 
-    fun duplicate(bot: BotProfile) = manage { manager ->
-        val taken = _state.value.roster.map { it.name }
-        val message = manager.duplicate(bot, taken)
-        _state.update { it.copy(notice = message) }
+    fun duplicate(bot: BotProfile) {
+        if (actedElsewhere(bot) { duplicate(it) }) return
+        manage { manager ->
+            val taken = _state.value.roster.map { it.name }
+            val message = manager.duplicate(bot, taken)
+            _state.update { it.copy(notice = message) }
+        }
     }
 
     fun canDelete(bot: BotProfile): Boolean =
-        connection.botManager()?.canDelete(bot, connection.savedCredentials()?.profile ?: "default") ?: false
+        if (bot.dashboardId != null) others[bot.dashboardId]?.second?.canDelete(bot.copy(dashboardId = null)) == true
+        else connection.botManager()?.canDelete(bot, connection.savedCredentials()?.profile ?: "default") ?: false
 
-    fun delete(bot: BotProfile) = manage { manager ->
-        val message = manager.delete(bot, connection.savedCredentials()?.profile ?: "default")
-        if (message != null) _state.update { it.copy(error = message) }
-        else {
-            onBotDeleted(bot.name)
-            dropPicture(bot.name)
-            pictureStore?.let { store -> withContext(Dispatchers.IO) { store.remove(bot.name) } }
+    fun delete(bot: BotProfile) {
+        if (actedElsewhere(bot) { delete(it) }) return
+        manage { manager ->
+            val message = manager.delete(bot, connection.savedCredentials()?.profile ?: "default")
+            if (message != null) _state.update { it.copy(error = message) }
+            else {
+                onBotDeleted(bot.name)
+                dropPicture(bot.name)
+                pictureStore?.let { store -> withContext(Dispatchers.IO) { store.remove(bot.name) } }
+            }
         }
     }
 
@@ -824,18 +1073,21 @@ class DeviceBotOrderLedger(context: android.content.Context) : BotOrderSyncLedge
 }
 
 /** The bots' order kept on this device (iOS keeps it as the synced `bots.order`). */
-class DeviceBotOrderStore(context: android.content.Context) : BotOrderStore {
+class DeviceBotOrderStore(context: android.content.Context, private val key: String = KEY) : BotOrderStore {
     private val prefs = context.applicationContext.getSharedPreferences("conduit_device", android.content.Context.MODE_PRIVATE)
 
     override fun load(): List<String> =
-        prefs.getString(KEY, null)?.split('\n')?.filter { it.isNotEmpty() } ?: emptyList()
+        prefs.getString(key, null)?.split('\n')?.filter { it.isNotEmpty() } ?: emptyList()
 
     override fun save(names: List<String>) {
-        prefs.edit().putString(KEY, names.joinToString("\n")).apply()
+        prefs.edit().putString(key, names.joinToString("\n")).apply()
     }
 
-    private companion object {
-        const val KEY = "conduit.bots.order"
+    companion object {
+        private const val KEY = "conduit.bots.order"
+
+        /** The combined group's order, by dashboard and bot. */
+        const val COMBINED_KEY = "conduit.bots.order.combined"
     }
 }
 

@@ -32,7 +32,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -75,6 +74,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -114,7 +114,6 @@ import app.conduit.android.data.RoomFilesClient
 import app.conduit.android.data.RoomInvite
 import app.conduit.android.data.RoomInviteRows
 import app.conduit.android.data.RoomInvitesApi
-import app.conduit.android.data.RoomPluginRequest
 import app.conduit.android.data.adopting
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
@@ -257,8 +256,7 @@ fun GroupChatsScreen(
     initialRoomId: String? = null,
 ) {
     val api = remember(connection) { connection.groupsApi() }
-    val pluginRequest = remember(connection) { connection.roomPluginRequest() }
-    val invitesApi = remember(pluginRequest) { pluginRequest?.let { RoomInvitesApi(it) } }
+    val invitesApi = remember(connection) { connection.roomPluginRequest()?.let(::RoomInvitesApi) }
     val controller = remember(api) { RoomsController(api, invitesApi, connection.state) }
     var open by remember { mutableStateOf<GroupRoom?>(null) }
     var openRoomId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -266,7 +264,8 @@ fun GroupChatsScreen(
     var openInvite by remember { mutableStateOf<RoomInvite?>(null) }
     var creating by rememberSaveable { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val pushNotifier = (LocalContext.current.applicationContext as? ConduitApp)?.pushNotifier
+    val far = LocalFarDashboard.current
+    val pushNotifier = (LocalContext.current.applicationContext as? ConduitApp)?.takeIf { far == null }?.pushNotifier
 
     LaunchedEffect(controller) { controller.load() }
     LaunchedEffect(controller.rooms, controller.loading, initialRoomId, consumedInitialRoomId, openRoomId) {
@@ -293,7 +292,6 @@ fun GroupChatsScreen(
             api = api,
             room = room,
             connection = connection,
-            pluginRequest = pluginRequest,
             capabilities = controller.capabilities,
             onBack = { open = null; openRoomId = null; scope.launch { controller.load() } },
         )
@@ -646,7 +644,6 @@ private fun GroupRoomScreen(
     api: GroupsApi,
     room: GroupRoom,
     connection: ConduitConnection,
-    pluginRequest: RoomPluginRequest?,
     capabilities: GroupCapabilities?,
     onBack: () -> Unit,
 ) {
@@ -655,7 +652,8 @@ private fun GroupRoomScreen(
     BackHandler(onBack = onBack)
     val scope = rememberCoroutineScope()
     val view = LocalView.current
-    val app = LocalContext.current.applicationContext as? ConduitApp
+    val far = LocalFarDashboard.current
+    val app = (LocalContext.current.applicationContext as? ConduitApp)?.takeIf { far == null }
     val pushNotifier = app?.pushNotifier
     val listState = rememberLazyListState()
     var roomStarted by remember { mutableStateOf(false) }
@@ -688,20 +686,28 @@ private fun GroupRoomScreen(
     var uploading by remember { mutableStateOf(false) }
     var fileProblem by remember { mutableStateOf<String?>(null) }
 
-    val hasPeers = state.room.members.any { it.isPeer }
-    val filePicker = rememberRoomFilePicker(
-        capMegabytes = RoomFiles.capMegabytes(hasPeers),
-        onStaged = { file -> staged = staged + file },
-        onProblem = { fileProblem = it },
-    )
-    val filesClient = remember(pluginRequest) {
-        pluginRequest?.let { request ->
-            RoomFilesClient(
-                request = { path, body, _ -> request.call("POST", path, body) },
-                readBytes = { AttachmentStaging.readBytes(it, RoomFiles.MAXIMUM_MEGABYTES) },
+    // Each bot's files are read from its own profile, and never from a dashboard switched to since.
+    val picker = rememberReplyFiles(room.roomId) { _, _ -> false }
+    val filesOf = remember(picker) {
+        val origin = connection.savedCredentials()?.baseUrl
+        fun sameDashboard() = connection.savedCredentials()?.baseUrl == origin
+        { profile: String ->
+            ReplyFiles(
+                download = { path, destination ->
+                    sameDashboard() && connection.downloadGatewayFile(path, destination, profile) && sameDashboard()
+                },
+                save = picker.save,
             )
         }
     }
+
+    val fileCap = RoomFiles.capMegabytes(hasPeerAgents = state.room.members.any { it.isPeer })
+    val filePicker = rememberRoomFilePicker(
+        capMegabytes = fileCap,
+        onStaged = { file -> staged = staged + file },
+        onProblem = { fileProblem = it },
+    )
+    val filesClient = remember(connection) { connection.roomFileRequest()?.let(::RoomFilesClient) }
 
     LaunchedEffect(connection) {
         roster = try {
@@ -888,6 +894,7 @@ private fun GroupRoomScreen(
                                 leadMemberId = leadMemberId,
                                 roster = roster,
                                 pictures = pictures,
+                                filesOf = filesOf,
                                 pause = state.pauses[row.key],
                                 continuing = state.pauses[row.key]?.let { it.discussionEventId in state.continuing } == true,
                                 onContinue = { id -> scope.launch { session.continueDiscussion(id) } },
@@ -963,7 +970,10 @@ private fun GroupRoomScreen(
                 )
             }
 
-            StagedRoomFiles(staged) { file -> staged = staged - file }
+            StagedRoomFiles(staged) { file ->
+                staged = staged - file
+                if (!uploading) AttachmentStaging.delete(file)
+            }
 
             // Grounded room composer bar
             val canSend = (draft.isNotBlank() || staged.isNotEmpty()) && !state.sending && !uploading && !state.room.isDisbanded
@@ -1037,7 +1047,7 @@ private fun GroupRoomScreen(
                                 if (files.isNotEmpty() && filesClient != null) {
                                     uploading = true
                                     try {
-                                        text = filesClient.messageText(draft, files)
+                                        text = filesClient.messageText(draft, files, fileCap)
                                     } catch (e: CancellationException) {
                                         throw e
                                     } catch (e: Throwable) {
@@ -1050,6 +1060,7 @@ private fun GroupRoomScreen(
                                 if (session.send(text)) {
                                     draft = ""
                                     staged = emptyList()
+                                    files.forEach(AttachmentStaging::delete)
                                 }
                             }
                         },
@@ -1269,12 +1280,6 @@ private fun rosterBot(member: GroupMember?, roster: List<BotProfile>): BotProfil
         ?: roster.firstOrNull { it.displayLabel == label }
 }
 
-private fun memberOf(row: GroupRow.Member, members: List<GroupMember>): GroupMember? {
-    val id = row.event.actor.id.trim()
-    if (id.isEmpty()) return null
-    return members.firstOrNull { it.memberId.equals(id, true) || it.profile.equals(id, true) }
-}
-
 @Composable
 private fun RoomMessage(
     row: GroupRow,
@@ -1282,6 +1287,7 @@ private fun RoomMessage(
     members: List<GroupMember>,
     leadMemberId: String?,
     pictures: BotPictureCache,
+    filesOf: (profile: String) -> ReplyFiles,
     roster: List<BotProfile> = emptyList(),
     pause: GroupPause? = null,
     continuing: Boolean = false,
@@ -1304,42 +1310,40 @@ private fun RoomMessage(
                     )
             }
             Column(userBubbleMod.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                SelectionContainer {
-                    Column {
-                        if (row.scheduled) {
-                            DisableSelection {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                    modifier = Modifier.padding(bottom = 3.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Schedule,
-                                        contentDescription = null,
-                                        tint = ConduitColors.Scheduled,
-                                        modifier = Modifier.size(12.dp),
-                                    )
-                                    Text(tr("Scheduled job"), color = ConduitColors.Scheduled, style = MaterialTheme.typography.labelSmall)
-                                }
-                            }
-                        }
-                        MarkdownContent(
-                            content = row.text,
-                            mentionMembers = members,
-                            mentionColor = if (row.scheduled) ConduitColors.Accent else ConduitColors.OnUserBubble,
-                            usesAccentSurface = true,
-                            textColor = if (row.scheduled) ConduitColors.TextPrimary else ConduitColors.OnUserBubble,
-                            selectable = false,
-                            messageKey = "$roomKey:${row.key}",
+                if (row.scheduled) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.padding(bottom = 3.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Schedule,
+                            contentDescription = null,
+                            tint = ConduitColors.Scheduled,
+                            modifier = Modifier.size(12.dp),
                         )
+                        Text(tr("Scheduled job"), color = ConduitColors.Scheduled, style = MaterialTheme.typography.labelSmall)
                     }
                 }
+                MarkdownContent(
+                    content = row.text,
+                    mentionMembers = members,
+                    mentionColor = if (row.scheduled) ConduitColors.Accent else ConduitColors.OnUserBubble,
+                    usesAccentSurface = true,
+                    textColor = if (row.scheduled) ConduitColors.TextPrimary else ConduitColors.OnUserBubble,
+                    messageKey = "$roomKey:${row.key}",
+                )
             }
             RoomMessageActionTrigger(rowKey = row.key, text = row.text)
         }
         is GroupRow.Member -> {
-            val member = memberOf(row, members)
+            val member = row.event.actor.memberIn(members)
             val bot = rosterBot(member, roster)
+            // Another gateway's bot names files on its own host, so its tags stay text (iOS `GroupRoomTurns.localProfile`).
+            // Only an id proves the sender: a peer that left may be named like one of our profiles.
+            val profile = member?.takeIf { !it.isPeer && it.memberId.equals(row.event.actor.id.trim(), true) }
+                ?.profile?.trim()?.takeIf { it.isNotEmpty() }
+            val files = remember(filesOf, profile) { profile?.let(filesOf) }
             val isLead = !leadMemberId.isNullOrBlank() &&
                 member != null &&
                 !member.memberId.isNullOrBlank() &&
@@ -1370,19 +1374,19 @@ private fun RoomMessage(
                         RoomMessageActionTrigger(rowKey = row.key, text = row.text)
                     }
                     ConduitSettingsCard(cornerRadius = ConduitRadius.GlassSurface) {
-                        SelectionContainer {
+                        CompositionLocalProvider(LocalReplyFiles provides files) {
                             MarkdownContent(
                                 content = row.text,
                                 mentionMembers = members,
                                 mentionColor = ConduitColors.Accent,
                                 textColor = ConduitColors.TextPrimary,
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                selectable = false,
                                 messageKey = "$roomKey:${row.key}",
                                 // Only this user's own bots may offer apps; a peer's bot is someone else's
                                 // agent, and an author missing from the roster can't be shown to be ours.
                                 allowMiniApps = member != null && !member.isPeer,
                                 miniAppProfile = bot?.name ?: member?.profile,
+                                allowFileCards = true,
                             )
                         }
                     }

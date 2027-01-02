@@ -68,8 +68,15 @@ data class BotProfile(
     val category: BotCategoryTag? = null,
     /** `ui_meta_revisions['hermes-bots']`: the compare-and-swap revision a ui_meta write is built from (null on a gateway without revisions). */
     val botMetaRevision: Int? = null,
+    /** The combined dashboard it lives on when that isn't the one on screen; null for this dashboard's. */
+    val dashboardId: String? = null,
+    /** Names the picture it wears, so a changed one is read again; null until known (`BotPictureRevisions`). */
+    val pictureRevision: String? = null,
 ) {
     val id: String get() = name
+
+    /** Tells two dashboards' bots of one name apart where they share a list. */
+    val key: String get() = if (dashboardId == null) name else "$dashboardId\u001F$name"
 
     /** Its starter face, if the roster gave it one. */
     val faceLook: StarterFace? get() = starterFace?.let { StarterFaces.face(it) }

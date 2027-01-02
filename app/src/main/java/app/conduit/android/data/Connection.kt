@@ -3,8 +3,10 @@ package app.conduit.android.data
 import android.content.Context
 import app.conduit.android.net.AuthError
 import app.conduit.android.net.AuthMode
+import app.conduit.android.net.CloudflareAccessCell
 import app.conduit.android.net.CloudflareAccessHolder
 import app.conduit.android.net.CloudflareAccessToken
+import app.conduit.android.net.originOf
 import app.conduit.android.net.DashboardAuth
 import app.conduit.android.net.DashboardSignInDecision
 import app.conduit.android.net.BoundDestinationChangedException
@@ -44,6 +46,9 @@ import app.conduit.android.proto.ReactionTarget
 import app.conduit.android.proto.RedirectOutcome
 import app.conduit.android.proto.ReviewRounds
 import app.conduit.android.proto.SessionCompress
+import app.conduit.android.proto.SessionControlAction
+import app.conduit.android.proto.SessionControlAnswer
+import app.conduit.android.proto.SessionControlSnapshot
 import app.conduit.android.proto.SessionSummary
 import app.conduit.android.proto.SessionUsageParse
 import app.conduit.android.proto.SessionUsageReadout
@@ -52,6 +57,7 @@ import app.conduit.android.proto.SlashExecResult
 import app.conduit.android.proto.StreamEvent
 import app.conduit.android.proto.WorkspaceFolders
 import app.conduit.android.ui.certainlyNotSent
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -62,6 +68,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.sync.Mutex
@@ -94,6 +101,7 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
@@ -166,6 +174,10 @@ class Connection(
     private val delays: (attempt: Int) -> Long = DEFAULT_BACKOFF,
     private val log: (String) -> Unit = {},
     private val quietReturnWindowMs: Long = QUIET_RETURN_WINDOW_MS,
+    /** How long one page of the chat list may take, a sign-in retry and a 429 wait included. */
+    private val sessionListTimeoutMs: Long = SESSION_LIST_TIMEOUT_MS,
+    /** [RpcSocket]'s clock for its calls' timeouts. */
+    rpcTimeoutClock: CoroutineDispatcher = Dispatchers.Default,
     /**
      * This device's installation id for the plugin's `present/exchange`
      * ([InstallationId]); blank says nothing, as the host refuses an id it
@@ -185,11 +197,13 @@ class Connection(
      * Defaults to false so unit tests asserting exact socket/HTTP request counts are unaffected.
      */
     private val autoRefreshPluginCapabilities: Boolean = false,
+    /** Where this connection's Cloudflare Access token goes, for the client it sends through. */
+    private val access: CloudflareAccessCell = CloudflareAccessHolder,
     /** Whether Read replies aloud will read the replies of the chat with this id ([TurnSurface]). */
     private val readsReplyAloud: (id: String) -> Boolean = { false },
 ) {
 
-    private val socket = RpcSocket(http, scope, log = log)
+    private val socket = RpcSocket(http, scope, log = log, timeoutClock = rpcTimeoutClock)
 
     /** Connection lifecycle. */
     val state: StateFlow<SocketState> get() = socket.state
@@ -289,7 +303,7 @@ class Connection(
     @Volatile private var credentials: Credentials? = null
     @Volatile private var reconnectJob: Job? = null
     @Volatile private var pendingSignIn: Credentials? = null
-    @Volatile private var pendingSignInRotation: AuthMode.CookieSession? = null
+    @Volatile private var pendingSignInRotation: AuthMode? = null
 
     /** Cached password-mode provider and session cookies so reconnects mint ws-tickets in 1 RTT. */
     private class PasswordAuthCache(
@@ -457,8 +471,9 @@ class Connection(
         }
         _lastError.value = null
         // Before the probe, login and ticket of this very attempt: a dashboard
-        // behind Cloudflare Access refuses them otherwise.
-        applyCloudflareAccess(c)
+        // behind Cloudflare Access refuses them otherwise. Leave another origin's
+        // in-flight Access token intact until this sign-in commits.
+        applyCloudflareAccess(c, preserveOtherOrigin = true)
         var latest = c
         connectingInSignIn.set(true)
         pendingSignIn = c
@@ -467,14 +482,18 @@ class Connection(
         try {
             openedGen = connect(c)
             pendingSignInRotation?.let { rotated ->
-                if (c.mode is AuthMode.CookieSession) latest = c.copy(mode = rotated)
+                if ((c.mode is AuthMode.CookieSession && rotated is AuthMode.CookieSession) ||
+                    (c.mode is AuthMode.Bearer && rotated is AuthMode.Bearer)
+                ) {
+                    latest = c.copy(mode = rotated)
+                }
             }
         } catch (t: Throwable) {
             if (t is AuthError) {
                 log("signIn failed: ${t::class.simpleName}")
                 // The attempt failed: the saved dashboard's own token (if any) is
                 // the one the app was using before (iOS restores it on failure).
-                applyCloudflareAccess(store.load())
+                restoreCloudflareAccessAfterFailedSignIn(c)
                 _lastError.value = t
             }
             synchronized(lifecycleLock) {
@@ -553,6 +572,7 @@ class Connection(
             val prevProf = credentials?.profile
             val nextDash = nextDashScope
             credentials = latest
+            applyCloudflareAccess(latest)
             store.save(latest)
             _dashboardProfile.value = latest.profile
             openSocketOwner = if (socket.state.value == SocketState.Open && socket.generation == openedGen) {
@@ -687,6 +707,27 @@ class Connection(
     /** Stop reconnecting, close the socket, end the saved sign-in (its address and username stay). */
     fun signOut() {
         log("signOut")
+        onSigningOut?.invoke()
+        close(endsSignIn = true)
+        onSignedOut?.invoke()
+    }
+
+    /** Lets a kept combined dashboard's connection go for good. Its saved sign-in stays. */
+    fun release() {
+        log("release")
+        close(endsSignIn = false)
+    }
+
+    /** This dashboard's sign-in [from] was renewed by a connection let go meanwhile: go on with [renewed]. */
+    fun adoptRenewal(from: AuthMode?, renewed: Credentials) = synchronized(lifecycleLock) {
+        val current = credentials ?: return@synchronized
+        if (current.mode != from || current.baseUrl != renewed.baseUrl) return@synchronized
+        credentials = current.copy(mode = renewed.mode)
+        rest = null
+        configApi = null
+    }
+
+    private fun close(endsSignIn: Boolean) {
         synchronized(lifecycleLock) {
             ++lifecycleGen
             manualClose = true
@@ -705,21 +746,20 @@ class Connection(
             }
             socket.close()
             sendsChangeEvents = false
-            store.clear()
+            if (endsSignIn) store.clear()
             _dashboardProfile.value = null
             // The token goes with the sign-in; the client must not carry it.
-            CloudflareAccessHolder.current = null
+            access.current = null
             clearPasswordAuthCache()
             rest = null
             configApi = null
             _pluginCapabilities.value = NotifierPluginCapabilities()
             _lastError.value = null
             pendingDisplaySudo.clear()
-            BotScreenModel.clearAllForSignOut()
+            if (endsSignIn) BotScreenModel.clearAllForSignOut()
         }
         endQuietReturn()
         publishStatus()
-        onSignedOut?.invoke()
     }
 
     /**
@@ -912,12 +952,23 @@ class Connection(
      * and/or the interactive Access cookie (#124), only on requests to this
      * dashboard's own origin (iOS binds them to the gateway's origin).
      */
-    private fun applyCloudflareAccess(c: Credentials?) {
-        CloudflareAccessHolder.current = c?.let {
+    private fun applyCloudflareAccess(c: Credentials?, preserveOtherOrigin: Boolean = false) {
+        val next = c?.let {
             CloudflareAccessToken.ofAny(
                 it.baseUrl, it.cfClientId, it.cfClientSecret, it.cfCookieHeader,
             )
         }
+        if (preserveOtherOrigin && next == null && c != null) {
+            val current = access.current
+            if (current != null && current.origin != originOf(c.baseUrl)) return
+        }
+        access.current = next
+    }
+
+    private fun restoreCloudflareAccessAfterFailedSignIn(c: Credentials) {
+        val current = access.current
+        if (current != null && current.origin != originOf(c.baseUrl)) return
+        applyCloudflareAccess(store.load())
     }
 
     // ------------------------------------------------------------------
@@ -942,12 +993,12 @@ class Connection(
         val generation = synchronized(lifecycleLock) { lifecycleGen }
         coroutineScope {
             val chats = async {
-                dashboardSessionPages(profile, SESSION_LIST_CHAT_QUERY, SESSION_LIST_MAX_PAGES)
+                dashboardSessionPages(profile, generation)
             }
             // A failed cron read keeps the chats, as iOS keeps its cron snapshot
             // and lists on (`timedCronCatalogFetch`, AppState+SessionCatalog.swift:420-440).
             val cron = async {
-                runCatching { dashboardSessionPages(profile, SESSION_LIST_CRON_QUERY, maxPages = 1) }
+                runCatching { dashboardSessionPage(profile, SESSION_LIST_CRON_QUERY).rows }
                     .onFailure { if (it is CancellationException) throw it }
                     .getOrDefault(emptyList())
             }
@@ -960,12 +1011,30 @@ class Connection(
         Parse.sessions(socket.call(METHOD_SESSION_LIST))
     }
 
+    /** The newest [limit] chats of [profile], whichever profile this connection runs as: Chats > All. */
+    suspend fun profileChats(profile: String, limit: Int): List<SessionSummary> = try {
+        val generation = synchronized(lifecycleLock) { lifecycleGen }
+        val answer = dashboardPluginRequest(
+            method = "GET",
+            path = PROFILE_SESSIONS_PATH,
+            profile = profile,
+            query = SESSION_LIST_CHAT_QUERY + listingProfileQuery(profile) + ("limit" to limit.toString()),
+        )
+        withVisibleUnread(Parse.dashboardSessions(answer, profile), profile, generation, ofActiveProfile = false)
+    } catch (e: DashboardHttpException) {
+        // A host older than the route lists one profile's chats, as for [sessions]: the one this runs as.
+        if (e.status != 404 || profile != profileName()) throw e
+        Parse.sessions(socket.call(METHOD_SESSION_LIST)).filterNot(SessionManagement::isCron)
+            .sortedByDescending { it.updatedAt ?: 0.0 }.take(limit)
+    }
+
     // Like iOS ChatReadState, check whether anything visible arrived after the read.
     // Keep the answer local to this listing. A shared read could clear a newer reply.
     private suspend fun withVisibleUnread(
         rows: List<SessionSummary>,
         profile: String,
         generation: Long,
+        ofActiveProfile: Boolean = true,
     ): List<SessionSummary> {
         val ids = rows.asSequence().filter { row ->
             val read = row.lastReadAt ?: return@filter false
@@ -973,7 +1042,7 @@ class Connection(
         }.map { it.id }.take(200).toSet()
         if (ids.isEmpty()) return rows
         val client = synchronized(lifecycleLock) {
-            if (generation != lifecycleGen || profileName() != profile) return rows
+            if (generation != lifecycleGen || (ofActiveProfile && profileName() != profile)) return rows
             restClient()
         }
         val answer = try {
@@ -999,23 +1068,126 @@ class Connection(
         }
     }
 
+    /** One page of `/api/profiles/sessions`; [total] is how many chats the host counts in the whole list. */
+    private class SessionPage(val rows: List<SessionSummary>, val total: Int?, val hasMore: Boolean)
+
+    /** Every chat a walk of the pages found, for the reads after it; with no [total], only for a walk that fails. */
+    private class WholeChatList(
+        val profile: String,
+        val generation: Long,
+        val readAt: Long,
+        val total: Int?,
+        val rows: List<SessionSummary>,
+    )
+
+    /** One walk at a time: a chat opened while the list is read waits for that walk instead of sending its own. */
+    private val chatWalk = Mutex()
+
+    /** Read and written under [chatWalk]. */
+    private var wholeChatList: WholeChatList? = null
+
+    /** Chats changed from this app since the last walk began, so its rows for them are old. */
+    private val changedChats: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    /** Chats deleted or archived here, by profile, so a walk that fails must not bring them back. */
+    private val removedChats: ConcurrentHashMap<String, MutableSet<String>> = ConcurrentHashMap()
+
+    private fun noteChanged(sessionId: String, profile: String?) {
+        if (profile == null || profile == profileName()) changedChats += sessionId
+    }
+
+    private fun noteRemoved(sessionId: String, profile: String?, removed: Boolean = true) {
+        val chats = removedChats.computeIfAbsent(profile ?: profileName()) { ConcurrentHashMap.newKeySet() }
+        if (removed) chats += sessionId else chats -= sessionId
+    }
+
+    /** Pull to refresh: the next [sessions] reads every page again. */
+    fun forgetWholeChatList() {
+        changedChats += "" // on no page, so neither the last walk nor one under way is used again
+    }
+
     /**
-     * Up to [maxPages] pages of `/api/profiles/sessions` for [profile],
-     * [query] being the listing's own parameters. A page shorter than
-     * [SESSION_LIST_PAGE_SIZE] is the list's end (iOS walks the same pages,
-     * AppState+SessionCatalog.swift:527-599). The first page's failure is the
-     * read's; a later one keeps the pages already read, as iOS keeps the rows
-     * the dashboard gave (issue 4081).
+     * Every chat of [profile], newest first. The newest page is always read;
+     * the older ones only when [olderChats] can't vouch for the last walk, as
+     * Hermes says the chats changed after every turn and a long list has many
+     * pages. The first page's failure is the read's; a later one keeps the
+     * pages already read, as iOS keeps the rows the dashboard gave (issue 4081),
+     * and the last walk's chats past them.
      */
-    private suspend fun dashboardSessionPages(
+    private suspend fun dashboardSessionPages(profile: String, generation: Long): List<SessionSummary> = chatWalk.withLock {
+        wholeChatList = wholeChatList?.takeIf { it.profile == profile && it.generation == generation }
+        val removed = removedChats.computeIfAbsent(profile) { ConcurrentHashMap.newKeySet() }
+        val removedBefore = removed.toSet()
+        var page = dashboardSessionPage(profile, SESSION_LIST_CHAT_QUERY)
+        val total = page.total
+        if (!page.hasMore) {
+            // The whole list fits one page: that page is the walk, so the kept rows are these.
+            val listed = page.rows.filter { it.id !in removed || it.id in removedBefore }
+            removed.removeAll(listed.mapTo(HashSet()) { it.id })
+            wholeChatList = WholeChatList(profile, generation, System.currentTimeMillis(), total, listed)
+            changedChats.clear()
+            return@withLock listed
+        }
+        olderChats(page)?.let { return@withLock page.rows + it }
+
+        // The ones deleted or archived here are gone; the rest may only have been changed.
+        val before = wholeChatList?.rows.orEmpty().filter { it.id !in removed }
+        wholeChatList = WholeChatList(profile, generation, readAt = 0, total = null, before)
+        changedChats.clear()
+        val rows = page.rows.toMutableList()
+        for (index in 1 until SESSION_LIST_MAX_PAGES) {
+            if (!page.hasMore) break
+            page = try {
+                dashboardSessionPage(profile, SESSION_LIST_CHAT_QUERY, index)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                return@withLock (rows + before).distinctBy { it.id }.filter { it.id !in removed }
+                    .take(SESSION_LIST_MAX_PAGES * SESSION_LIST_PAGE_SIZE)
+            }
+            rows += page.rows
+        }
+        // A chat the host lists again was restored elsewhere; one removed while this walk ran stays out.
+        val listed = rows.filter { it.id !in removed || it.id in removedBefore }
+        removed.removeAll(listed.mapTo(HashSet()) { it.id })
+        wholeChatList = WholeChatList(profile, generation, System.currentTimeMillis(), total, listed)
+        listed
+    }
+
+    /**
+     * The last walk's chats past [newest], or null when they have to be read
+     * again: the walk is old, the host's count moved by anything but the chats
+     * new on this page (one was deleted, archived or compacted), or a chat
+     * further back was changed here or unpinned (Hermes puts every pinned chat
+     * on the first page).
+     */
+    private fun olderChats(newest: SessionPage): List<SessionSummary>? {
+        val whole = wholeChatList ?: return null
+        if (System.currentTimeMillis() - whole.readAt !in 0 until WHOLE_CHAT_LIST_MAX_AGE_MS) return null
+        val grownBy = (newest.total ?: return null) - (whole.total ?: return null)
+        val listed = newest.rows.mapTo(HashSet()) { it.id }
+        val known = whole.rows.mapTo(HashSet()) { it.id }
+        val older = whole.rows.filter { it.id !in listed }
+        return older.takeIf {
+            listed.count { it !in known } == grownBy && listed.containsAll(changedChats) && older.none { it.pinned }
+        }?.take(SESSION_LIST_MAX_PAGES * SESSION_LIST_PAGE_SIZE - newest.rows.size)
+    }
+
+    /**
+     * Page [index] of the listing [query] asks for. A short page is the
+     * list's end, unless the host counts more: an older one drops rows after
+     * cutting the page (iOS `dashboardSessions`, AppState+SessionCatalog.swift).
+     */
+    private suspend fun dashboardSessionPage(
         profile: String,
         query: List<Pair<String, String>>,
-        maxPages: Int,
-    ): List<SessionSummary> {
-        val rows = mutableListOf<SessionSummary>()
-        for (page in 0 until maxPages) {
-            val offset = page * SESSION_LIST_PAGE_SIZE
-            val answer = try {
+        index: Int = 0,
+    ): SessionPage {
+        val offset = index * SESSION_LIST_PAGE_SIZE
+        // One deadline for the whole page: a sign-in retry or a 429 wait would each get the full
+        // call timeout again, and the walk holds its lock meanwhile.
+        val answer = try {
+            withTimeoutOrNull(sessionListTimeoutMs) {
                 dashboardPluginRequest(
                     method = "GET",
                     path = PROFILE_SESSIONS_PATH,
@@ -1024,18 +1196,25 @@ class Connection(
                         "limit" to SESSION_LIST_PAGE_SIZE.toString(),
                         "offset" to offset.toString(),
                     ),
+                    callTimeoutMs = SESSION_LIST_TIMEOUT_MS,
                 )
-            } catch (e: CancellationException) {
-                throw e
-            } catch (t: Throwable) {
-                if (page == 0) throw t
-                break
             }
-            rows += Parse.dashboardSessions(answer, profile)
-            val batch = (answer["sessions"] as? JsonArray)?.size ?: 0
-            if (batch < SESSION_LIST_PAGE_SIZE) break
-        }
-        return rows
+        } catch (e: CancellationException) {
+            // The call reports the deadline as a cancelled HTTP call; only the caller's own
+            // cancellation ends the read.
+            if (!currentCoroutineContext().isActive) throw e
+            null
+        } ?: throw IOException("Hermes didn't answer.")
+        val batch = (answer["sessions"] as? JsonArray)?.size ?: 0
+        // A store Hermes couldn't read answers 200 with no chats and a total of 0: a failure, not the end.
+        val failure = (answer["errors"] as? JsonArray)?.firstOrNull() as? JsonObject
+        if (batch == 0 && failure != null) throw IOException((failure["error"] as? JsonPrimitive)?.contentOrNull)
+        val total = (answer["total"] as? JsonPrimitive)?.intOrNull
+        return SessionPage(
+            rows = Parse.dashboardSessions(answer, profile),
+            total = total,
+            hasMore = batch >= SESSION_LIST_PAGE_SIZE || (batch > 0 && total != null && total > offset + SESSION_LIST_PAGE_SIZE),
+        )
     }
 
     /**
@@ -1048,13 +1227,39 @@ class Connection(
     private fun listingProfileQuery(profile: String): List<Pair<String, String>> =
         if (profile == DEFAULT_PROFILE) listOf("profile" to profile) else emptyList()
 
-    /** Optional observer notified whenever `botRoster()` loads, with its captured dashboard scope. */
+    /**
+     * Optional observer notified whenever `botRoster()` loads, with its captured dashboard scope, and
+     * again when a bot's picture turns out to have changed.
+     */
     @Volatile
     var onBotRosterLoaded: ((BotRosterSnapshot, String) -> Unit)? = null
+
+    private val _botRosters = MutableSharedFlow<BotRosterSnapshot>(
+        extraBufferCapacity = 8,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
+
+    /** What [onBotRosterLoaded] gets, for the screens: whichever one read the roster, all show it. */
+    val botRosters: SharedFlow<BotRosterSnapshot> = _botRosters.asSharedFlow()
+
+    /** Held while a roster goes out, so an older one never follows a newer one. */
+    private val rosterLock = Any()
+    private var newestRoster: BotRosterSnapshot? = null
+
+    /** The picture each bot wore when last asked, for the dashboard it was asked on. */
+    @Volatile
+    private var pictureRevisions: Pair<String, Map<String, String>> = "" to emptyMap()
+
+    @Volatile
+    private var pictureCheck: Job? = null
 
     /** Optional observer notified whenever `botAvatar()` fetches bytes, with its captured dashboard scope. */
     @Volatile
     var onBotAvatarLoaded: ((String, ByteArray, String) -> Unit)? = null
+
+    /** Optional observer notified by [signOut] before the sign-in goes, so what waits on it can't outlive it if the app stops. */
+    @Volatile
+    var onSigningOut: (() -> Unit)? = null
 
     /** Optional observer notified on [signOut] so background notification services/caches clean up. */
     @Volatile
@@ -1164,9 +1369,55 @@ class Connection(
      * unscoped. Null when the answer isn't a profiles envelope.
      */
     suspend fun botRoster(): BotRosterSnapshot? {
-        val scope = captureScope()
-        return BotRosterParse.roster(socket.call(METHOD_PROFILES_LIST, scoped = false))?.also { snapshot ->
-            if (scope != null && isScopeCurrent(scope)) onBotRosterLoaded?.invoke(snapshot, scope.second)
+        val captured = captureScope()
+        val read = BotRosterParse.roster(socket.call(METHOD_PROFILES_LIST, scoped = false)) ?: return null
+        if (captured == null || !isScopeCurrent(captured)) return read
+        val known = pictureRevisions.takeIf { it.first == captured.second }?.second.orEmpty()
+        return BotPictureRevisions.stamp(read, known).also { snapshot ->
+            synchronized(rosterLock) {
+                newestRoster = snapshot
+                publishRoster(snapshot, captured.second)
+                // Names never wait for the pictures: a roster with moved ones follows this one.
+                pictureCheck?.cancel()
+                pictureCheck = scope.launch { recheckPictures(snapshot, captured) }
+            }
+        }
+    }
+
+    private fun publishRoster(snapshot: BotRosterSnapshot, dashboard: String) {
+        onBotRosterLoaded?.invoke(snapshot, dashboard)
+        _botRosters.tryEmit(snapshot)
+    }
+
+    /** Asks which picture each bot of [snapshot] wears now (iOS `recheckBotPictures`). A failed ask changes nothing. */
+    private suspend fun recheckPictures(snapshot: BotRosterSnapshot, captured: Pair<Long, String>) {
+        val plugin = pluginCapabilities.first { it.state != NotifierPluginCapabilities.State.Unknown }
+        // Another dashboard may have been opened meanwhile: it must not be sent this one's bots.
+        if (!isScopeCurrent(captured)) return
+        val revisions = if (plugin.reports(BotPictureRevisions.CAPABILITY)) {
+            val names = snapshot.bots.joinToString(",") { it.name }
+            val dashboard = pinnedPluginClient(captured.second, null, PICTURE_REVISIONS_TIMEOUT_MS) ?: return
+            try {
+                BotPictureRevisions.read(
+                    dashboard.request("GET", BotPictureRevisions.PATH, DEFAULT_PROFILE, listOf("names" to names), null),
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            } ?: return
+        } else {
+            BotPictureRevisions.ofLooks(snapshot.bots)
+        }
+        if (!isScopeCurrent(captured)) return
+        // Two dashboards' bots can share a name and a revision, but not a picture.
+        val dashboard = Integer.toHexString(captured.second.hashCode())
+        val stamped = revisions.mapValues { (_, revision) -> "$dashboard:$revision" }
+        val moved = BotPictureRevisions.stamp(snapshot, stamped)
+        synchronized(rosterLock) {
+            if (newestRoster !== snapshot) return
+            pictureRevisions = captured.second to stamped
+            if (moved != snapshot) publishRoster(moved, captured.second)
         }
     }
 
@@ -1471,10 +1722,14 @@ class Connection(
         }
     }
 
-    /** `session.create {"source": "gui", "profile"?}` -> ChatIds(live = session_id, stored = stored_session_id). */
-    suspend fun createSession(profile: String? = null, expectedGeneration: Int? = null): ChatIds {
+    /**
+     * `session.create {"source": "gui", "profile"?, "hidden"?}` -> ChatIds(live = session_id, stored = stored_session_id).
+     * A [hidden] chat stays out of the chat list.
+     */
+    suspend fun createSession(profile: String? = null, expectedGeneration: Int? = null, hidden: Boolean = false): ChatIds {
         val params = buildJsonObject {
             put("source", "gui")
+            if (hidden) put("hidden", true)
             val named = profile?.trim()
             if (!named.isNullOrEmpty()) put("profile", named)
         }
@@ -1540,7 +1795,9 @@ class Connection(
             put("source", "desktop")
             if (!profile.isNullOrBlank()) put("profile", profile)
         }
-        val result = socket.call(METHOD_SESSION_RESUME, params, expectedGeneration = expectedGeneration)
+        val result = socket.call(
+            METHOD_SESSION_RESUME, params, timeoutMs = SESSION_RESUME_TIMEOUT_MS, expectedGeneration = expectedGeneration,
+        )
         val obj = result as? JsonObject ?: JsonObject(emptyMap())
         val live = stringOf(obj["session_id"])
         val storedId = stringOf(obj["resumed"]) ?: stored
@@ -1628,9 +1885,19 @@ class Connection(
         id: String,
         text: String,
         profile: String? = null,
+        images: List<String> = emptyList(),
+        submissionId: String? = null,
         expectedGeneration: Int? = null,
     ): JsonObject? =
-        promptSubmit(id, text, queued = false, profile = profile, expectedGeneration = expectedGeneration) as? JsonObject
+        promptSubmit(
+            id,
+            text,
+            queued = false,
+            profile = profile,
+            images = images,
+            submissionId = submissionId,
+            expectedGeneration = expectedGeneration,
+        ) as? JsonObject
 
     /**
      * `prompt.submit {session_id, text, queued: true}` (Queue, #842): Hermes
@@ -1727,7 +1994,7 @@ class Connection(
             }
         }
         try {
-            val result = socket.call(METHOD_PROMPT_SUBMIT, params, expectedGeneration = expectedGeneration)
+            val result = submitOnce(params, expectedGeneration)
             sessionGenerations.noteFromResult(result, live, id)
             return result
         } catch (error: RpcError) {
@@ -1737,7 +2004,7 @@ class Connection(
                 // on) goes once more after the generation fence refreshes;
                 // a second failure propagates unchanged (#136).
                 refreshGeneration(id, error, expectedGeneration = expectedGeneration, profile = profile) ?: throw error
-                val result = socket.call(METHOD_PROMPT_SUBMIT, params, expectedGeneration = expectedGeneration)
+                val result = submitOnce(params, expectedGeneration)
                 sessionGenerations.noteFromResult(result, live, id)
                 return result
             }
@@ -1756,7 +2023,7 @@ class Connection(
                         "profile" to JsonPrimitive(effectiveProfile),
                     ),
                 )
-                val result = socket.call(METHOD_PROMPT_SUBMIT, retryParams, expectedGeneration = resumeGen)
+                val result = submitOnce(retryParams, resumeGen)
                 sessionGenerations.noteFromResult(result, retryLive, id)
                 return result
             }
@@ -1771,11 +2038,15 @@ class Connection(
             val legacy = JsonObject(
                 params.filterKeys { it != SUBMISSION_ID && it != ATTACHMENTS && it != VOICE_TURN },
             )
-            val result = socket.call(METHOD_PROMPT_SUBMIT, legacy, expectedGeneration = expectedGeneration)
+            val result = submitOnce(legacy, expectedGeneration)
             sessionGenerations.noteFromResult(result, live, id)
             return result
         }
     }
+
+    private suspend fun submitOnce(params: JsonObject, expectedGeneration: Int?): JsonElement = socket.call(
+        METHOD_PROMPT_SUBMIT, params, timeoutMs = PROMPT_SUBMIT_TIMEOUT_MS, expectedGeneration = expectedGeneration,
+    )
 
     /**
      * `session.redirect {session_id, text[, execution_generation]}` (Steer):
@@ -1934,6 +2205,24 @@ class Connection(
         }
         return Parse.slashExecResult(result)
     }
+
+    /** `session.control.read {session_id (LIVE)}`: the chat's goal, loop and heartbeat. */
+    suspend fun sessionControl(id: String): SessionControlSnapshot? = SessionControlSnapshot.from(
+        socket.call(METHOD_SESSION_CONTROL_READ, buildJsonObject { put("session_id", liveIdFor(id)) }),
+    )
+
+    /** `session.control {session_id (LIVE), action[, args: {index}]}`; [index] is a criterion's place, from 1. */
+    suspend fun runSessionControl(id: String, action: SessionControlAction, index: Int? = null): SessionControlAnswer =
+        SessionControlAnswer.from(
+            socket.call(
+                METHOD_SESSION_CONTROL,
+                buildJsonObject {
+                    put("session_id", liveIdFor(id))
+                    put("action", action.wire)
+                    if (index != null) putJsonObject("args") { put("index", index) }
+                },
+            ),
+        )
 
     /**
      * `session.interrupt {session_id (LIVE)[, execution_generation]}`: like
@@ -2273,7 +2562,11 @@ class Connection(
         title: String,
         profile: String? = null,
         expectedGeneration: Int? = null,
-    ): String = setSessionTitle(sessionId, title, profile, expectedGeneration)
+    ): String = try {
+        setSessionTitle(sessionId, title, profile, expectedGeneration)
+    } finally {
+        noteChanged(sessionId, profile)
+    }
 
     /**
      * The title write both shapes share (iOS `setSessionTitle`): the
@@ -2404,6 +2697,7 @@ class Connection(
             profile = profile,
             change = buildJsonObject { put("archived", archived) },
         )
+        noteRemoved(sessionId, profile, removed = archived)
     }
 
     /**
@@ -2423,6 +2717,7 @@ class Connection(
     /** `DELETE /api/sessions/{id}` with the mutation identity in its query (fixture `http_delete.json`). */
     suspend fun deleteSession(sessionId: String, profile: String) {
         mutateSession(sessionId = sessionId, profile = profile, change = null)
+        noteRemoved(sessionId, profile)
     }
 
     /**
@@ -2548,11 +2843,13 @@ class Connection(
         useConduitProfileParam: Boolean = usesConduitProfileParam &&
             path.startsWith(NotifierPluginCapabilities.CONDUIT_PUSH_PREFIX) &&
             path != "${NotifierPluginCapabilities.CONDUIT_PUSH_PREFIX}waiting",
+        callTimeoutMs: Long? = null,
     ): JsonObject = restClient().json(
         method,
         path,
         BotWorkApi.profileQuery(profile, useConduitProfileParam) + query,
         body,
+        callTimeoutMs = callTimeoutMs,
     )
 
     /** [dashboardPluginRequest] on the dashboard signed in to now, even if the call is made after switching to another. */
@@ -2795,29 +3092,58 @@ class Connection(
      * `attachImage` (`HermesClient.swift:5519-5534`).
      *
      * The upload budget scales with the payload, two minutes at the least
-     * (`uploadTimeout`, HermesClient.swift:1478-1482).
+     * (`uploadTimeout`, HermesClient.swift:1478-1482). [profile] and
+     * [expectedGeneration] pin it as they do a prompt.
      */
-    suspend fun attachImage(id: String, base64: String, filename: String): String? {
+    suspend fun attachImage(
+        id: String,
+        base64: String,
+        filename: String,
+        profile: String? = null,
+        expectedGeneration: Int? = null,
+    ): String? {
         val result = socket.call(
             METHOD_IMAGE_ATTACH_BYTES,
             buildJsonObject {
                 put("session_id", liveIdFor(id))
                 put("content_base64", base64)
                 put("filename", filename)
+                if (!profile.isNullOrBlank()) put("profile", profile)
             },
             timeoutMs = PictureUpload.uploadTimeoutMs(base64.length),
+            expectedGeneration = expectedGeneration,
         )
         return stringOf((result as? JsonObject)?.get("path"))
     }
 
     /** `image.detach {session_id, path}`: takes back a staged picture. */
-    suspend fun detachImage(id: String, path: String) {
+    suspend fun detachImage(id: String, path: String, profile: String? = null, expectedGeneration: Int? = null) {
         socket.call(
             METHOD_IMAGE_DETACH,
             buildJsonObject {
                 put("session_id", liveIdFor(id))
                 put("path", path)
+                if (!profile.isNullOrBlank()) put("profile", profile)
             },
+            expectedGeneration = expectedGeneration,
+        )
+    }
+
+    /**
+     * `session.detach {session_id, subscription_id}`: this socket leaves the
+     * chat, and Hermes forgets every picture staged there, one still
+     * uploading included. The next submit subscribes again.
+     */
+    suspend fun detachSession(id: String, profile: String, expectedGeneration: Int) {
+        val chat = resume(id, profile, expectedGeneration = expectedGeneration)
+        socket.call(
+            METHOD_SESSION_DETACH,
+            buildJsonObject {
+                put("session_id", chat.ids.live ?: return)
+                put("subscription_id", chat.subscriptionId ?: return)
+                put("profile", profile)
+            },
+            expectedGeneration = expectedGeneration,
         )
     }
 
@@ -3070,6 +3396,8 @@ class Connection(
             val retryable = e.status == 409 &&
                 MUTATION_CONFLICTS.any { e.detail.contains(it, ignoreCase = true) }
             if (retryable) attempt() else throw e
+        } finally {
+            noteChanged(sessionId, profile)
         }
     }
 
@@ -3091,24 +3419,30 @@ class Connection(
 
     @Synchronized
     private fun restClient(): DashboardHttp {
-        rest?.let { return it }
         val c = credentials ?: store.load()
             ?: throw IllegalStateException(RECONNECT_NOTICE)
+        // A call during a dashboard switch can leave the last dashboard's client here.
+        rest?.takeIf { it.base == DashboardUrl.normalize(c.baseUrl) }?.let { return it }
         lateinit var client: DashboardHttp
+        var grant = c.mode
         client = DashboardHttp(
             c.baseUrl,
             c.mode,
             http,
             onTokensRotated = { rotated ->
-                synchronized(lifecycleLock) {
+                val from = grant.also { grant = rotated }
+                val late = synchronized(lifecycleLock) {
                     // A late refresh must not restore a previous sign-in or profile.
-                    if (manualClose || rest !== client) return@synchronized
-                    val current = credentials ?: store.load() ?: return@synchronized
-                    if (current.baseUrl != c.baseUrl || current.mode !is AuthMode.Bearer) return@synchronized
+                    if (manualClose || rest !== client) return@synchronized true
+                    val current = credentials ?: store.load() ?: return@synchronized false
+                    if (current.baseUrl != c.baseUrl || current.mode !is AuthMode.Bearer) return@synchronized false
                     val updated = current.copy(mode = rotated)
                     credentials = updated
                     store.save(updated)
+                    false
                 }
+                // Outside the lock: a kept dashboard's store tells the connection that has taken over.
+                if (late) store.saveLate(from, c.copy(mode = rotated))
             },
             onCookiesRotated = { rotated ->
                 onCookieSessionRotated(c, rotated, resetClient = false)
@@ -3203,6 +3537,20 @@ class Connection(
     suspend fun installConnector(entry: ConnectorCatalogEntry, env: Map<String, String>) =
         connectorsApi().install(profileName(), entry, env)
 
+    /**
+     * The apps signed in through Nous Portal, for [profile] (the one in use when null). Bound to the dashboard signed in
+     * to now: its calls fail while another one is, so a sign-in is never given up on a Hermes that didn't start it.
+     */
+    fun hostedAppsApi(profile: String? = null): HostedAppsApi? {
+        val dashboard = normalizeDashboardScope((credentials ?: store.load())?.baseUrl).ifEmpty { return null }
+        val owner = profile?.trim()?.ifEmpty { null } ?: profileName()
+        return HostedAppsApi("$dashboard|$owner") { method, params ->
+            val generation = openSocketGeneration(dashboard) ?: throw IOException(tr("Connect to Hermes to manage its apps."))
+            val named = if (owner == DEFAULT_PROFILE) params else JsonObject(params + ("profile" to JsonPrimitive(owner)))
+            socket.call(method, named, timeoutMs = CONNECTION_ANSWER_TIMEOUT_MS, scoped = false, expectedGeneration = generation)
+        }
+    }
+
     private fun pluginsApi(): PluginsApi = PluginsApi(restClient())
     fun canManagePlugins(): Boolean = pluginsApi().canManage(profileName())
     suspend fun agentPlugins(): List<AgentPluginRow> = pluginsApi().installed(profileName())
@@ -3243,25 +3591,49 @@ class Connection(
 
     /** The Folder screen's reads over the current dashboard (iOS `WorkspaceFilesClient`). */
     fun workspaceApi(): WorkspaceApi = WorkspaceApi(restClient())
+    fun workspaceApi(dashboardScope: String): WorkspaceApi? = restClientFor(dashboardScope)?.let(::WorkspaceApi)
+
+    /** Sends a group room's files to the current dashboard's plugin, each streamed from disk. */
+    fun roomFileRequest() = RoomFileRequest { path, body -> restClient().upload(path, emptyList(), body) }
 
     /** The Artifacts screen's reads over the current dashboard (iOS `ArtifactsClient`). */
     fun artifactsApi(): ArtifactsApi = ArtifactsApi(restClient())
 
     /** The pages Hermes published for [profile], over the current dashboard. */
-    fun pagesApi(profile: String): PagesApi {
-        val http = restClient()
+    fun pagesApi(profile: String, dashboardScope: String? = null): PagesApi {
+        val http = if (dashboardScope == null) restClient()
+        else restClientFor(dashboardScope) ?: throw RpcSocketClosedException("connection changed")
         fun dashboard() = (credentials ?: store.load())?.baseUrl
         val own = dashboard()
         var conduitProfile = usesConduitProfileParam
-        return PagesApi(http) {
+        return PagesApi(http, profile) {
             // A page's save can outlast a switch to another dashboard, whose answer isn't this one's.
             if (dashboard() == own) conduitProfile = usesConduitProfileParam
-            BotWorkApi.profileQuery(profile, conduitProfile)
+            // "default" is named too: left out, the host reads the profile its dashboard was started with.
+            val parameter = if (conduitProfile) BotWorkApi.CONDUIT_PROFILE_PARAM else BotWorkApi.PROFILE_PARAM
+            if (profile.isEmpty()) emptyList() else listOf(parameter to profile)
         }
     }
 
     /** Hosted Group Chat calls, unscoped: rooms are gateway-wide, so no profile is added. */
     fun groupsApi(): GroupsApi = GroupsApi { method, params -> socket.call(method, params, scoped = false) }
+
+    /**
+     * [profile]'s credential vault on [dashboard]. Each call goes only onto the socket opened for that
+     * dashboard while that profile is in use, so what is typed for one Hermes never reaches another.
+     */
+    fun credentialVault(dashboard: String, profile: String, kept: KeptVaults?): CredentialVault {
+        fun generation(): Int? = synchronized(lifecycleLock) {
+            openSocketGeneration(dashboard)?.takeIf { credentials?.profile == profile }
+        }
+        return CredentialVault(dashboard, profile, kept, isInUse = { generation() != null }) { method, params, timeoutMs ->
+            // "default" is named too: left out, Hermes uses the profile its dashboard was started with.
+            socket.call(
+                method, JsonObject(params + ("profile" to JsonPrimitive(profile))), timeoutMs, scoped = false,
+                expectedGeneration = generation() ?: throw RpcSocketClosedException("connection changed"),
+            )
+        }
+    }
 
     /** The `display.*` calls of a bot's screen, unscoped: each names its profile. */
     fun botScreenApi(): BotScreenApi = BotScreenApi(
@@ -3350,7 +3722,8 @@ class Connection(
     private fun restClientFor(dashboardScope: String): DashboardHttp? {
         val current = credentials ?: store.load() ?: return null
         if (normalizeDashboardScope(current.baseUrl) != normalizeDashboardScope(dashboardScope)) return null
-        return restClient()
+        // The sign-in can change between the check and the client: go by the client's own address.
+        return restClient().takeIf { it.base == DashboardUrl.normalize(current.baseUrl) }
     }
 
     /**
@@ -3409,17 +3782,31 @@ class Connection(
     ): DashboardAuth {
         val auth = DashboardAuth(c.baseUrl, http)
         // ...and becomes the credentials the next reconnect starts from.
+        var grant = c.mode
         auth.onTokensRotated = { rotated ->
-            synchronized(lifecycleLock) {
-                val current = credentials
-                val base = current?.takeIf { it.baseUrl == c.baseUrl && it.mode is AuthMode.Bearer } ?: c
-                val updated = base.copy(mode = rotated)
-                credentials = updated
-                store.save(updated)
+            val from = grant.also { grant = rotated }
+            if (connectingInSignIn.get()) {
+                if (pendingSignIn?.baseUrl == c.baseUrl &&
+                    pendingSignIn?.profile == c.profile &&
+                    c.mode is AuthMode.Bearer
+                ) {
+                    pendingSignInRotation = rotated
+                }
+            } else {
+                val late = synchronized(lifecycleLock) {
+                    if (manualClose) return@synchronized true
+                    val current = credentials
+                    val base = current?.takeIf { it.baseUrl == c.baseUrl && it.mode is AuthMode.Bearer } ?: c
+                    val updated = base.copy(mode = rotated)
+                    credentials = updated
+                    store.save(updated)
+                    rest = null
+                    configApi = null
+                    false
+                }
+                if (late) store.saveLate(from, c.copy(mode = rotated))
             }
             onAttemptModeRotated?.invoke(rotated)
-            rest = null
-            configApi = null
         }
         auth.onCookiesRotated = { rotated ->
             onCookieSessionRotated(c, rotated, resetClient = true, onAttemptModeRotated = onAttemptModeRotated)
@@ -3541,7 +3928,7 @@ class Connection(
     ): Int {
         // Every connect (sign-in, resume, each reconnect) sends the token of
         // the credentials it actually uses.
-        applyCloudflareAccess(c)
+        applyCloudflareAccess(c, preserveOtherOrigin = connectingInSignIn.get())
         val auth = dashboardAuth(c, onAttemptModeRotated = onAttemptModeRotated)
         // Interactive Access cookie expired (#124): discovery is answered by
         // the edge again despite the stored cookie, so the cookie is stale.
@@ -4046,6 +4433,7 @@ class Connection(
         private const val METHOD_PROFILES_LIST = "profiles.list"
         private const val METHOD_SESSION_CREATE = "session.create"
         private const val METHOD_SESSION_RESUME = "session.resume"
+        private const val METHOD_SESSION_DETACH = "session.detach"
         private const val METHOD_PROMPT_SUBMIT = "prompt.submit"
         private const val METHOD_SESSION_INTERRUPT = "session.interrupt"
         private const val METHOD_SESSION_UNDO = "session.undo"
@@ -4055,6 +4443,8 @@ class Connection(
         private const val METHOD_COMMANDS_CATALOG = "commands.catalog"
         private const val METHOD_SLASH_EXEC = "slash.exec"
         private const val METHOD_COMMAND_DISPATCH = "command.dispatch"
+        private const val METHOD_SESSION_CONTROL_READ = "session.control.read"
+        private const val METHOD_SESSION_CONTROL = "session.control"
         private const val METHOD_APPROVAL_RESPOND = "approval.respond"
         private const val METHOD_CONFIG_SET = "config.set"
         private const val METHOD_SESSION_TITLE = "session.title"
@@ -4083,6 +4473,15 @@ class Connection(
         private const val METHOD_PROJECTS_UPDATE = "projects.update"
         private const val METHOD_PROJECTS_DELETE = "projects.delete"
 
+        /**
+         * A send given up on goes back to the composer, and sent again it runs twice, so a busy host gets time
+         * (iOS `promptSubmitTimeout`). A dead connection ends it sooner, through the socket's pings.
+         */
+        private const val PROMPT_SUBMIT_TIMEOUT_MS = 180_000L
+
+        /** A resume brings the whole transcript along (iOS `legacyResumeTimeout`). */
+        private const val SESSION_RESUME_TIMEOUT_MS = 60_000L
+
         /** The LLM-scale budget a manual compression gets (iOS `sessionCompressTimeout`, HermesClient.swift:1520). */
         private const val SESSION_COMPRESS_TIMEOUT_MS = 660_000L
 
@@ -4094,17 +4493,26 @@ class Connection(
         /** Hermes asks Nous Portal before it answers (iOS `hostedAppsTimeout`). */
         private const val CONNECTION_ANSWER_TIMEOUT_MS = 45_000L
 
+        /** iOS's limit for `recheckBotPictures`. */
+        private const val PICTURE_REVISIONS_TIMEOUT_MS = 10_000L
+
         /** One chat's usage on the notifier plugin (iOS `SessionUsage.path`). */
         private const val SESSION_USAGE_PATH = "/api/plugins/conduit_push/sessions/usage"
 
         /** The dashboard's profile-scoped session listing (iOS `profileSessionsPath`, AppState+SessionCatalog.swift:759-764). */
         private const val PROFILE_SESSIONS_PATH = "/api/profiles/sessions"
 
-        /** One page of that listing, as iOS asks it (`limit=200`). */
+        /** One page of that listing, as iOS asks it (`limit=200`). Hermes refuses more than 500. */
         private const val SESSION_LIST_PAGE_SIZE = 200
 
-        /** How many chat pages this list reads; iOS walks up to its history budget, a couple is this list's share. */
-        private const val SESSION_LIST_MAX_PAGES = 3
+        /** Where a walk of the chats gives up, at 5,000 (iOS `maximumHistoryPages`): each page costs the host more than the last. */
+        private const val SESSION_LIST_MAX_PAGES = 25
+
+        /** One page's limit: without it a dead connection would hold up every later read of the list. */
+        private const val SESSION_LIST_TIMEOUT_MS = 30_000L
+
+        /** How long the older pages serve again (iOS `fullHistoryRefreshInterval`). */
+        private const val WHOLE_CHAT_LIST_MAX_AGE_MS = 30 * 60_000L
 
         /**
          * The chat list's own parameters (iOS `profileSessionsPath`,
@@ -4175,7 +4583,8 @@ class Connection(
          * forecasts, comparisons and steps, photos, videos, audio and
          * contacts, statuses and cards kept under a live name, tables,
          * timelines, checklists, lists, progress and callouts, changes line by
-         * line, and options to mark.
+         * line, options to mark, and charts of every kind and tables among a
+         * composed card's elements.
          *
          * Left out because this app has no such screen or shape: "show-cards"
          * (no voice call's screen), "maps-navigate" (no Go prompt that opens a
@@ -4189,7 +4598,7 @@ class Connection(
         val PRESENTED_FEATURES = listOf(
             "chat-cards", "info-cards", "media-cards", "live-cards",
             "board-cards", "diff-cards", "review-cards", "composed-cards",
-            "card-code",
+            "card-code", "card-charts",
         )
 
         /** The profile the dashboard runs as; its routes take no `profile` parameter. */

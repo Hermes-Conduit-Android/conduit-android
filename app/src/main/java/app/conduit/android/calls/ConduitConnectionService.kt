@@ -83,6 +83,7 @@ class ConduitCallConnection(
 
     /** Whether the user picked it up, so a disconnect that follows isn't a decline. */
     private var answered = false
+    private var releasePresence: (() -> Unit)? = null
 
     /** The ringing notification was posted (or the call ended before it could be). */
     private var shown = false
@@ -157,6 +158,8 @@ class ConduitCallConnection(
             finish(DisconnectCause(DisconnectCause.LOCAL))
             return false
         }
+        // At once, not when the chat has loaded: a computer may still be ringing, and would report a miss.
+        releasePresence = (context as? ConduitApp)?.callPresence?.hold(ring)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) syncEndpoints()
         else legacyAudioState?.let(::syncLegacyRoute)
         if (launch) {
@@ -279,6 +282,7 @@ class ConduitCallConnection(
         }
         DiagTraces.call.note("Phone call $how")
         handler.removeCallbacks(launchWatchdog)
+        releasePresence?.invoke()
         ConduitCallManager.clearAudio(this)
         val wasCurrent = ConduitCallManager.unregister(this)
         setDisconnected(cause)

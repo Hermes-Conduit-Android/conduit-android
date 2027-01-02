@@ -75,6 +75,14 @@ data class ChatState(
     val connections: List<ConnectionActivity>
         get() = messages.mapNotNull { it.connection }
 
+    /** A card that asks for words, a choice or a connection is still open. */
+    val needsAnswer: Boolean
+        get() = clarifies.any { it.needsAnswer } || inputPrompts.any { it.isAnswerable } || connections.any { it.needsUser }
+
+    /** The turn can't go on without the person. */
+    val needsUser: Boolean
+        get() = needsAnswer || approval?.status == ApprovalStatus.Pending
+
     companion object {
         val EMPTY = ChatState()
     }
@@ -136,9 +144,10 @@ object ChatReducer {
             }
             is StreamEvent.NoticeClear ->
                 removeMessages(s, noticeClearChatIds(ids, e).mapTo(HashSet()) { HermesNotice.rowId(e.key, it) })
-            // The context window and prompt cache live outside the transcript;
-            // ChatViewModel keeps them (plan 2, task 2.7).
-            is StreamEvent.ContextUpdated, is StreamEvent.UsageTick, is StreamEvent.SessionRuntime -> s
+            // The context window, the prompt cache and the dock live outside the
+            // transcript; ChatViewModel keeps them (plan 2, task 2.7).
+            is StreamEvent.ContextUpdated, is StreamEvent.UsageTick, is StreamEvent.SessionRuntime,
+            is StreamEvent.SessionControl -> s
         }
     }
 
@@ -204,6 +213,8 @@ object ChatReducer {
             messages = s.messages + msg,
             busy = s.busy || !pending,
             error = null,
+            // An approval that ended has said so by now.
+            approval = s.approval?.takeUnless { it.status == ApprovalStatus.Expired },
             turnId = null,
             segmentBase = 0,
         )
@@ -343,6 +354,20 @@ object ChatReducer {
         if (approval.status == ApprovalStatus.Expired) return s
         return s.copy(
             approval = approval.copy(status = ApprovalStatus.Expired, notice = withdrawnNotice(reason)),
+        )
+    }
+
+    /**
+     * Hermes no longer waits on [asked], a card drawn from a notification: no withdrawal names such a card, so
+     * the chat finds out by asking. It stays without its buttons, as a withdrawn one does. [answerError] is the
+     * banner a failed answer left: it goes with the card, and any other error stays.
+     */
+    fun expireApproval(s: ChatState, asked: Approval, answerError: String? = null): ChatState {
+        val approval = s.approval ?: return s
+        if (approval.status == ApprovalStatus.Expired || !approval.asksSameAs(asked)) return s
+        return s.copy(
+            approval = approval.copy(status = ApprovalStatus.Expired, notice = withdrawnNotice(null)),
+            error = s.error.takeUnless { answerError != null && it == answerError },
         )
     }
 

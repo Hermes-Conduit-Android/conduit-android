@@ -3,6 +3,7 @@ package app.conduit.android.launch
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.media.projection.MediaProjectionConfig
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
@@ -64,7 +65,7 @@ object AskScreenIntent {
     const val START_KEYBOARD = "keyboard"
     const val CHAT_NEW = "new"
 
-    internal const val MAX_QUESTION_CHARS = 4_000
+    internal const val MAX_QUESTION_CHARS = ShareDraftLimits.MAXIMUM_TEXT_CHARACTERS
     private const val EXTRA_INTERNAL_TOKEN = "app.conduit.android.internal.capture_token"
     private val internalCaptureToken = UUID.randomUUID().toString()
 
@@ -105,8 +106,9 @@ object AskScreenIntent {
         limitMegabytes: Int = ChatDeviceSettings.attachmentLimitMegabytes(),
     ): StageResult {
         // Reject Conduit's own FileProvider authority so external callers cannot spoof-read private cache files.
+        // "0@" before the name is a user id Android skips.
         val ownAuthority = "${context.packageName}.fileprovider"
-        if (uri.authority?.equals(ownAuthority, ignoreCase = true) == true) {
+        if (uri.authority?.substringAfterLast('@').equals(ownAuthority, ignoreCase = true)) {
             return StageResult.Failed(unreadableImageMessage())
         }
         val resolver = context.contentResolver
@@ -153,7 +155,7 @@ object AskScreenIntent {
     }
 
     private fun readString(intent: Intent?, key: String, maxChars: Int): String? =
-        runCatching { intent?.getStringExtra(key) }.getOrNull()?.trim()?.takeIf { it.isNotEmpty() }?.take(maxChars)
+        runCatching { intent?.getStringExtra(key) }.getOrNull()?.trim()?.takeIf { it.isNotEmpty() }?.let { ShareDraftLimits.truncated(it, maxChars) }
 }
 
 /**
@@ -260,7 +262,7 @@ class ScreenCaptureActivity : ComponentActivity() {
         if (consentLaunched) return
         val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as? MediaProjectionManager ?: return finishNoAnimation()
         consentLaunched = true
-        runCatching { captureLauncher.launch(manager.createScreenCaptureIntent()) }
+        runCatching { captureLauncher.launch(consentIntent(manager)) }
             .onFailure { finishNoAnimation() }
     }
 
@@ -274,6 +276,14 @@ class ScreenCaptureActivity : ComponentActivity() {
         awaitingCaptureId?.let(ScreenCaptureService::unregisterCaptureWaiter)
         super.onDestroy()
     }
+
+    /** Android 14+ offers one app first, which opens it over this activity: only the whole screen is asked for. */
+    private fun consentIntent(manager: MediaProjectionManager): Intent =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            manager.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
+        } else {
+            manager.createScreenCaptureIntent()
+        }
 
     private fun configureMinimalTransparentWindow() {
         window?.apply {

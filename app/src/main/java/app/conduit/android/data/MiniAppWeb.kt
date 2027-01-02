@@ -25,6 +25,10 @@ import kotlinx.serialization.json.put
 object MiniAppWeb {
     const val PORT = 47417
 
+    /** Where a page asks, and where it asks with photos: only that one takes a large request. */
+    const val ASK_PATH = "/api/ask"
+    const val ASK_PHOTOS_PATH = "/api/ask-photos"
+
     /** An installed copy opens offline for this long after Conduit last served it. */
     const val OFFLINE_DAYS = 14
 
@@ -32,7 +36,7 @@ object MiniAppWeb {
     private const val WORKER = 2
     private const val SUFFIX = ".localhost"
     private val HOST = Regex("""^([a-z0-9](?:[a-z0-9-]*[a-z0-9])?)-([0-9a-f]{16})\.localhost(?::(\d+))?$""")
-    private val THEME_META = Regex("""<meta\b[^>]*name\s*=\s*["']theme-color["']""", RegexOption.IGNORE_CASE)
+    private val THEME_META = Regex("""name\s*=\s*["']theme-color["']""", RegexOption.IGNORE_CASE)
     private val json = Json { prettyPrint = false }
 
     fun host(record: MiniAppRecord): String = "${record.id}-${record.instance}$SUFFIX"
@@ -61,7 +65,7 @@ object MiniAppWeb {
     fun page(record: MiniAppRecord, fallbackColor: Int): String {
         val head = buildString {
             append("""<link rel="manifest" href="/manifest.webmanifest">""")
-            if (!THEME_META.containsMatchIn(record.spec.html)) {
+            if (MiniAppParse.metaTags(record.spec.html).none(THEME_META::containsMatchIn)) {
                 append("""<meta name="theme-color" content="${themeHex(record, fallbackColor)}">""")
             }
             append("<script>").append(SHIM).append("</script>")
@@ -74,15 +78,17 @@ object MiniAppWeb {
      * accepts with this app's own Origin. One call at a time per app, like
      * in Conduit's own viewer. A 410 or 423 answer (removed, or App Lock
      * turned on) also clears this copy's caches, unregisters the worker and
-     * reloads to the server's notice, so it can't reopen from cache.
+     * reloads to the server's notice, so it can't reopen from cache. Photos
+     * go to their own address, which allows a larger request.
      */
     private val SHIM = """
         (function(){var q=Promise.resolve();
         function forget(){return caches.keys().then(function(ks){return Promise.all(ks.map(function(k){return caches.delete(k);}));}).then(function(){return navigator.serviceWorker?navigator.serviceWorker.getRegistration():null;}).then(function(reg){return reg?reg.unregister():null;}).catch(function(){});}
-        function call(p){return fetch('/api/ask',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:String(p)})})
-        .then(function(r){if(r.status===401||r.status===410||r.status===423){forget().then(function(){location.reload();});}return r.json().catch(function(){throw new Error('Conduit sent an answer this app can\'t read')});},function(){throw new Error('Open Conduit, then try again')})
+        ${MiniAppPhotos.SCRIPT}
+        function call(p,l){return fetch(l?'$ASK_PHOTOS_PATH':'$ASK_PATH',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:String(p),images:l})})
+        .then(function(r){if(r.status===401||r.status===410||r.status===423){forget().then(function(){location.reload();});}return r.json().catch(function(){throw new Error(r.status===503?'Conduit is busy. Try again.':'Conduit sent an answer this app can\'t read')});},function(){throw new Error('Open Conduit, then try again')})
         .then(function(j){if(!j.ok)throw new Error(j.text);return j.text;});}
-        window.hermes=Object.freeze({ask:function(p){var r=q.then(function(){return call(p);});q=r.catch(function(){});return r;}});
+        window.hermes=Object.freeze({maxImages:${MiniAppPhotos.MAX_PHOTOS},ask:function(p,o){var r=q.then(function(){return o&&o.images!=null?photos(o).then(function(l){return call(p,l.length?l:undefined);}):call(p);});q=r.catch(function(){});return r;}});
         if('serviceWorker' in navigator){
         var had=!!navigator.serviceWorker.controller;
         navigator.serviceWorker.addEventListener('controllerchange',function(){if(had){had=false;location.reload();}else{had=true;}});

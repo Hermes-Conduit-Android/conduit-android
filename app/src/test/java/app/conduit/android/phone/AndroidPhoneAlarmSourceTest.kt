@@ -11,6 +11,7 @@ import android.content.pm.PackageManager
 import android.provider.AlarmClock
 import app.conduit.android.location.SharingStorage
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -128,5 +129,23 @@ class AndroidPhoneAlarmSourceTest {
         assertTrue((launched.single().flags and Intent.FLAG_ACTIVITY_NEW_TASK) != 0)
         assertFalse(newSource(foreground = false).openSystemTimers())
         assertFalse(newSource(resolves = { false }).openSystemTimers())
+    }
+
+    @Test
+    fun everyAlarmStaysSetWhileTheHostHearsOfTheNextFifty() = runTest {
+        ShadowAlarmManager.setCanScheduleExactAlarms(true)
+        val source = newSource()
+        val start = System.currentTimeMillis()
+        val ids = (1..60).map { n ->
+            source.apply(PhoneChange("ch_$n", PhoneChange.Kind.SET_ALARM, fields = PhoneChangeFields(atMillis = start + n * 3_600_000L)), start).itemId!!
+        }
+
+        assertEquals(ids, source.activeRecords(start).map { it.id })
+        assertEquals(60, shadowAlarms.scheduledAlarms.size)
+        fun told() = source.alarms(start, ZoneId.of("UTC")).map { it["id"]!!.jsonPrimitive.content }
+        assertEquals(ids.take(50), told())
+        // One that rang and is still waiting to be stopped doesn't take a place.
+        source.onAlarmFired(ids.first(), start + 3_600_000L)
+        assertEquals(ids.subList(1, 51), told())
     }
 }

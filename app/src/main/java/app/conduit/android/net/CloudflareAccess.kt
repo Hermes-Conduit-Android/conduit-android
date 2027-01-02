@@ -90,10 +90,13 @@ internal fun originOf(baseUrl: String): String? = runCatching {
 
 internal fun originOf(url: HttpUrl): String = "${url.scheme}://${url.host}:${url.port}"
 
-/** The service token the shared client adds now: set on sign-in, cleared on sign-out. */
-object CloudflareAccessHolder {
+/** The service token one connection's client adds now: set on sign-in, cleared on sign-out. */
+open class CloudflareAccessCell {
     @Volatile var current: CloudflareAccessToken? = null
 }
+
+/** The shared client's token: the dashboard on screen's. A kept combined dashboard has a cell of its own. */
+object CloudflareAccessHolder : CloudflareAccessCell()
 
 /**
  * Adds the Access headers to every request to the token's own origin. The

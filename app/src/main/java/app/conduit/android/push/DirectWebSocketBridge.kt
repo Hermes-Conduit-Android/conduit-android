@@ -28,6 +28,8 @@ class DirectWebSocketBridge(
     private val memoryScope: () -> String = { "" },
     private val resolveDurableSessionId: (String) -> String? = { null },
     private val onAlert: (DirectAlert) -> Unit,
+    /** True while the app is in use on another screen than the alert's chat: left unclaimed for the watcher to hold (#597). */
+    private val isHeld: (DirectAlert) -> Boolean = { false },
     private val onTriggerSweep: (String) -> Unit,
 ) {
     private val lock = Any()
@@ -86,7 +88,6 @@ class DirectWebSocketBridge(
                 val waitKey = scopedKey("wait:$profile:$key")
                 val wsKey = scopedKey("wsapproval:$profile:$key")
                 if (memory.hasSeen(waitKey) || !memory.claim(wsKey)) return
-                memory.claim(waitKey)
                 val (durableId, allIds) = resolveSession(sessionId)
                 val rawCommand = approval.command.takeIf { it.isNotBlank() }
                 val decision = buildJsonObject {
@@ -100,23 +101,25 @@ class DirectWebSocketBridge(
                         put("command_sha", NotificationActions.commandSHA(rawCommand))
                     }
                 }
-                onAlert(
-                    DirectAlert(
-                        id = "wait:$profile:$key",
-                        type = "approval.needed",
-                        profile = profile,
-                        profileName = profileName,
-                        sessionId = sessionId.clean(),
-                        durableSessionId = durableId ?: sessionId.clean(),
-                        sessionIds = allIds,
-                        body = approval.description,
-                        command = rawCommand,
-                        decision = decision,
-                        collapseId = "direct-wait-$profile-$key",
-                        waitId = approval.requestId.clean(),
-                        waitKind = NotificationTracker.WAIT_KIND_APPROVAL,
-                    ),
+                val alert = DirectAlert(
+                    id = "wait:$profile:$key",
+                    type = "approval.needed",
+                    profile = profile,
+                    profileName = profileName,
+                    sessionId = sessionId.clean(),
+                    durableSessionId = durableId ?: sessionId.clean(),
+                    sessionIds = allIds,
+                    body = approval.description,
+                    command = rawCommand,
+                    decision = decision,
+                    collapseId = "direct-wait-$profile-$key",
+                    waitId = approval.requestId.clean(),
+                    waitKind = NotificationTracker.WAIT_KIND_APPROVAL,
                 )
+                // The watcher's `/waiting` sweep holds it, and raises it once the app is left if still waiting.
+                if (isHeld(alert)) return
+                memory.claim(waitKey)
+                onAlert(alert)
             }
             is StreamEvent.ClarifyRequest -> {
                 val clarify = event.activity
@@ -127,23 +130,23 @@ class DirectWebSocketBridge(
                 val askedKey = scopedKey("asked:$profile:$key")
                 val wsKey = scopedKey("wsclarify:$profile:$key")
                 if (memory.hasSeen(waitKey) || memory.hasSeen(askedKey) || !memory.claim(wsKey)) return
+                val alert = DirectAlert(
+                    id = "wait:$profile:$key",
+                    type = "input.needed",
+                    profile = profile,
+                    profileName = profileName,
+                    sessionId = sessionId,
+                    durableSessionId = durableId ?: sessionId,
+                    sessionIds = allIds,
+                    body = clarify.displayQuestion,
+                    collapseId = "direct-wait-$profile-$key",
+                    waitId = clarify.requestId.clean(),
+                    waitKind = NotificationTracker.WAIT_KIND_CLARIFY,
+                )
+                if (isHeld(alert)) return
                 memory.claim(waitKey)
                 memory.claim(askedKey)
-                onAlert(
-                    DirectAlert(
-                        id = "wait:$profile:$key",
-                        type = "input.needed",
-                        profile = profile,
-                        profileName = profileName,
-                        sessionId = sessionId,
-                        durableSessionId = durableId ?: sessionId,
-                        sessionIds = allIds,
-                        body = clarify.displayQuestion,
-                        collapseId = "direct-wait-$profile-$key",
-                        waitId = clarify.requestId.clean(),
-                        waitKind = NotificationTracker.WAIT_KIND_CLARIFY,
-                    ),
-                )
+                onAlert(alert)
             }
             is StreamEvent.Error -> {
                 val sessionId = event.sessionId.clean() ?: return

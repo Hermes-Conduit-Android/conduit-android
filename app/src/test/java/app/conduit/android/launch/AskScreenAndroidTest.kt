@@ -12,6 +12,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.PackageManager.ResolveInfoFlags
 import android.content.pm.ServiceInfo
+import android.media.projection.MediaProjectionConfig
+import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Bundle
 import android.os.Looper
@@ -40,6 +42,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowToast
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.lang.reflect.Proxy
@@ -229,12 +232,15 @@ class AskScreenAndroidTest {
         val forged = Intent(AskScreenIntent.ACTION_ASK_ABOUT_SCREEN).apply {
             putExtra("app.conduit.android.internal.capture_token", "forged-token")
             putExtra(AskScreenIntent.EXTRA_START_WITH, AskScreenIntent.START_VOICE)
-            putExtra(AskScreenIntent.EXTRA_QUESTION, "q".repeat(AskScreenIntent.MAX_QUESTION_CHARS + 250))
+            putExtra(AskScreenIntent.EXTRA_QUESTION, "q".repeat(100_250))
         }
         val parsed = AskScreenIntent.parse(forged)
         assertFalse("Forged token must never be trusted", parsed.trustedInternal)
         assertFalse(parsed.preferVoice)
-        assertEquals(AskScreenIntent.MAX_QUESTION_CHARS, parsed.question?.length)
+        assertEquals(100_000, parsed.question?.length)
+
+        val emoji = Intent(AskScreenIntent.ACTION_ASK_ABOUT_SCREEN).putExtra(AskScreenIntent.EXTRA_QUESTION, "a" + "😀".repeat(100_000))
+        assertEquals("An emoji is one character, never cut in half", "a" + "😀".repeat(99_999), AskScreenIntent.parse(emoji).question)
     }
 
     @Test
@@ -283,9 +289,12 @@ class AskScreenAndroidTest {
 
         assertTrue("Non-image content URI must fail staging", AskScreenIntent.stageContentUri(app, badUri) is StageResult.Failed)
 
-        val ownProviderUri = Uri.parse("content://${app.packageName}.fileprovider/attachments/private.png")
-        shadowOf(app.contentResolver).registerInputStream(ownProviderUri, ByteArrayInputStream(pngBytes))
-        assertTrue("Own FileProvider URI must be rejected", AskScreenIntent.stageContentUri(app, ownProviderUri) is StageResult.Failed)
+        // Android skips a user id before the authority, so "0@" names the same provider.
+        for (userId in listOf("", "0@")) {
+            val ownProviderUri = Uri.parse("content://$userId${app.packageName}.fileprovider/attachments/private.png")
+            shadowOf(app.contentResolver).registerInputStream(ownProviderUri, ByteArrayInputStream(pngBytes))
+            assertTrue("$ownProviderUri must be rejected", AskScreenIntent.stageContentUri(app, ownProviderUri) is StageResult.Failed)
+        }
 
         val oversizedUri = Uri.parse("content://test.provider/huge.png")
         val oversized = ByteArray(8 * 1024 * 1024 + 1).also { pngBytes.copyInto(it) }
@@ -308,6 +317,21 @@ class AskScreenAndroidTest {
         val rejected = Robolectric.buildActivity(ScreenCaptureActivity::class.java, fileIntent).create().get()
         assertTrue("Rejected file:// URI must finish immediately", rejected.isFinishing)
         assertNull(shadowOf(app).nextStartedService)
+    }
+
+    @Test
+    fun consentAsksForTheWholeScreenAndNotForOneApp() {
+        ScreenCaptureActivity.signedInOverride = true
+        val activity = Robolectric.buildActivity(ScreenCaptureActivity::class.java, AskScreenIntent.captureIntent(app)).create().get()
+        val wholeScreen = app.getSystemService(MediaProjectionManager::class.java)
+            .createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
+        val key = wholeScreen.extras!!.keySet().single()
+
+        val asked = shadowOf(activity).nextStartedActivity
+        assertEquals(
+            wholeScreen.getParcelableExtra(key, MediaProjectionConfig::class.java),
+            asked.getParcelableExtra(key, MediaProjectionConfig::class.java),
+        )
     }
 
     @Test
@@ -438,6 +462,9 @@ class AskScreenAndroidTest {
         val startResult = controller.get().onStartCommand(Intent(app, ScreenCaptureService::class.java), 0, 1)
         assertEquals(android.app.Service.START_NOT_STICKY, startResult)
         assertTrue("Service must stop itself when consent result is missing", shadowOf(controller.get()).isStoppedBySelf)
+
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals("A capture that fails must say so", "Conduit couldn't take the screenshot. Try again.", ShadowToast.getTextOfLatestToast())
     }
 
     @Test

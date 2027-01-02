@@ -44,6 +44,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.rounded.BubbleChart
 import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -124,6 +125,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.conduit.android.calls.AnsweredCall
 import app.conduit.android.calls.ConduitCallManager
+import app.conduit.android.assistant.AssistantActivity
+import app.conduit.android.assistant.AssistantBubble
+import app.conduit.android.assistant.AssistantPrefs
 import app.conduit.android.data.AttachmentKind
 import app.conduit.android.data.BotQuestionAnswer
 import app.conduit.android.data.BotWorkAction
@@ -156,6 +160,7 @@ import app.conduit.android.data.rowsIn
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
 import android.widget.Toast
+import app.conduit.android.launch.ScreenQuestionPolicy
 import app.conduit.android.launch.SharedPictureKind
 import app.conduit.android.net.SocketState
 import app.conduit.android.proto.ApprovalStatus
@@ -386,6 +391,26 @@ internal object ChatWorkstreamsLogic {
     }
 }
 
+@Composable
+private fun rememberContinueInBubble(
+    prefs: AssistantPrefs, chat: ChatViewModel, stored: String, hasMessages: Boolean, open: () -> Unit,
+): (() -> Unit)? {
+    if (stored.isBlank() || chat.isNewChat && !hasMessages) return null
+    val context = LocalContext.current
+    var asking by remember(chat) { mutableStateOf(false) }
+    val allow = rememberAllowOverlays { prefs.bubble = true; open() }
+    if (asking) {
+        AlertDialog(
+            onDismissRequest = { asking = false },
+            title = { Text(tr("Turn on the floating bubble?")) },
+            text = { Text(tr("It keeps this chat on top of other apps. Android may ask you to allow it.")) },
+            confirmButton = { TextButton(onClick = { asking = false; allow() }) { Text(tr("Turn on"), color = ConduitColors.Accent) } },
+            dismissButton = { TextButton(onClick = { asking = false }) { Text(tr("Not now")) } },
+        )
+    }
+    return { if (AssistantBubble.isAllowed(context, prefs)) open() else asking = true }
+}
+
 /**
  * Chat screen:
  * non-floating `ConduitTopBar` with `ConduitControlCapsule`, compact cycling `PinnedRepliesBar`,
@@ -408,6 +433,7 @@ fun ChatScreen(
      * and its folder for the Folder screen's way in.
      */
     onOpenArtifacts: (sessionIds: List<String>, folder: String?) -> Unit = { _, _ -> },
+    onBrowseApps: (suggested: List<String>) -> Unit = {},
     /** Reactive workstreams store (`ConduitApp.botWorkStore`); null disables workstream panels/bars. */
     botWorkStore: BotWorkStore? = null,
     /** Reactive waiting/asked-questions store (`ConduitApp.needsYouStore`). */
@@ -430,7 +456,10 @@ fun ChatScreen(
 ) {
     val context = LocalContext.current
     var voiceOpen by remember { mutableStateOf(false) }
+    val far = LocalFarDashboard.current
     LaunchedEffect(Unit) {
+        // Calls and Talk are the dashboard on screen's.
+        if (far != null) return@LaunchedEffect
         val dashboardId = (context.applicationContext as? app.conduit.android.ConduitApp)?.dashboardRegistry?.activeId()
         // Subscribed before the waiting request is read, so none falls between the two.
         launch(start = CoroutineStart.UNDISPATCHED) { VoiceLaunch.requests.collect { voiceOpen = true } }
@@ -562,7 +591,12 @@ fun ChatScreen(
     val screenQuestions = conduitApp?.screenQuestions
     val allPendingScreenshots = screenQuestions?.pendingScreenshots?.collectAsStateWithLifecycle()?.value.orEmpty()
     val activeDashboardId = remember(conduitApp, connectionStatus.connected, allPendingScreenshots, resolvedIds) {
-        runCatching { conduitApp?.dashboardRegistry?.activeId() }.getOrNull()
+        far?.id ?: runCatching { conduitApp?.dashboardRegistry?.activeId() }.getOrNull()
+    }
+    val continueInBubble = conduitApp?.let { app ->
+        rememberContinueInBubble(app.assistantPrefs, viewModel, resolvedIds.stored, state.messages.isNotEmpty()) {
+            context.findActivity()?.let { AssistantActivity.continueInBubble(it, viewModel, activeDashboardId, far) }
+        }
     }
     val pendingScreenshotEntry = remember(allPendingScreenshots, resolvedIds, activeDashboardId) {
         val ids = viewModel.trackedSessionIds()
@@ -604,26 +638,26 @@ fun ChatScreen(
             observedTurn = true
             if (reply == null) return@LaunchedEffect
             if (autoReadId == null) autoReadId = reply.first
-            controller.readReplyUpdate(autoReadId!!, reply.second, complete = false)
+            controller.readReplyUpdate(autoReadId!!, reply.second, complete = false, from = far?.voice)
         } else {
             val id = autoReadId
             if (id != null) {
                 val resolvedId = reply?.first ?: id
                 if (resolvedId != id) controller.rebindMessageId(id, resolvedId)
-                controller.readReplyUpdate(resolvedId, reply?.second.orEmpty(), complete = true)
+                controller.readReplyUpdate(resolvedId, reply?.second.orEmpty(), complete = true, from = far?.voice)
                 autoReadId = null
                 observedTurn = false
             } else if (observedTurn) {
                 observedTurn = false
-                if (reply != null) controller.readReplyUpdate(reply.first, reply.second, complete = true)
+                if (reply != null) controller.readReplyUpdate(reply.first, reply.second, complete = true, from = far?.voice)
             }
         }
     }
     var focusComposerNonce by remember { mutableIntStateOf(0) }
     val screenQuestionHandoff = screenQuestions?.handoff?.collectAsStateWithLifecycle()?.value
     LaunchedEffect(screenQuestionHandoff, resolvedIds) {
-        val taken = screenQuestions?.takeHandoff(viewModel.trackedSessionIds()) ?: return@LaunchedEffect
-        taken.prefillText?.let { viewModel.onComposerChange(it) }
+        val taken = screenQuestions?.takeIf { far == null }?.takeHandoff(viewModel.trackedSessionIds()) ?: return@LaunchedEffect
+        taken.prefillText?.let { viewModel.onComposerChange(ScreenQuestionPolicy.besideDraft(viewModel.composer.value, it)) }
         if (!taken.autoSendQuestion.isNullOrBlank()) {
             viewModel.send(taken.autoSendQuestion)
         } else if (taken.focusComposer) {
@@ -856,7 +890,7 @@ fun ChatScreen(
                 needsYouStore?.dropAnsweredQuestion(
                     questionId = question.id,
                     profile = profileName,
-                    dashboardId = conduitApp?.activeWorkDashboardScope(),
+                    dashboardId = far?.id ?: conduitApp?.activeWorkDashboardScope(),
                 )
             }
         }
@@ -866,7 +900,7 @@ fun ChatScreen(
         (context.applicationContext as? app.conduit.android.ConduitApp)?.botPictureStore,
     )
     val activePictureKey = chatBot?.name ?: profileName
-    val activePicture = botPictures.pictures[activePictureKey]
+    val activePicture = botPictures.pictures[activePictureKey].takeIf { chatBot?.hasAvatar != false }
     val avatarGlow by produceState<ProfileGlowRgb?>(
         initialValue = null,
         key1 = activePictureKey,
@@ -1014,6 +1048,10 @@ fun ChatScreen(
         { path: String -> viewModel.readPreview(path) }
     }
     val pagesApi = remember(connection, viewModel.activeProfile) { connection.pagesApi(viewModel.activeProfile) }
+    val pageStores = remember(connection, viewModel.activeProfile) {
+        val profile = viewModel.activeProfile
+        suspend { connection.pageStores(profile) }
+    }
     val plugin by connection.pluginCapabilities.collectAsStateWithLifecycle()
     val keepsCardState = plugin.reports(CardStateAccess.CAPABILITY)
     val cardState = remember(viewModel, viewModel.cardChat, keepsCardState) {
@@ -1321,6 +1359,14 @@ fun ChatScreen(
                                             }
                                         }
                                         HorizontalDivider(thickness = 0.5.dp, color = ConduitColors.Divider)
+                                        if (continueInBubble != null) {
+                                            DropdownMenuItem(
+                                                leadingIcon = { Icon(Icons.Rounded.BubbleChart, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                                                text = { Text(tr("Continue in bubble")) },
+                                                colors = menuColors,
+                                                onClick = { menuOpen = false; Haptics.tap(view); continueInBubble() },
+                                            )
+                                        }
                                         DropdownMenuItem(
                                             leadingIcon = { Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp)) },
                                             text = { Text(tr("Refresh")) },
@@ -1579,10 +1625,10 @@ fun ChatScreen(
                                         }
                                     } else if (msg.role == Role.Connection) {
                                         msg.connection?.let { card ->
-                                            ConnectionCard(card, onAnswer = { viewModel.answerConnection(card.opId, it) })
+                                            ConnectionCard(card, onAnswer = { viewModel.answerConnection(card.opId, it) }, onBrowseApps = onBrowseApps)
                                         }
                                     } else {
-                                        ProvideCardActions(cardActions, pagesApi) {
+                                        ProvideCardActions(cardActions, pagesApi, pageStores) {
                                             MessageItem(
                                                 message = msg,
                                                 canReact = ChatReducer.canReact(state, msg),
@@ -1742,6 +1788,15 @@ fun ChatScreen(
                             )
                         }
 
+                        // Out of the way while an approval or suggestions need the room above the composer.
+                        if (state.approval == null && slashSuggestions.isEmpty() && mentionSuggestions.isEmpty()) {
+                            SessionControlDock(
+                                controls = viewModel.sessionControls,
+                                connected = connectionStatus.connected,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                            )
+                        }
+
                         state.approval?.let { approval ->
                             ApprovalCard(
                                 approval = approval,
@@ -1847,7 +1902,10 @@ fun ChatScreen(
                             },
                             contextPercent = contextMeter.percent,
                             onOpenContext = { contextSheetOpen = true },
-                            onVoice = { voiceOpen = true },
+                            onVoice = {
+                                if (far == null) voiceOpen = true
+                                else Toast.makeText(context, tr("Open this dashboard to talk to its bots."), Toast.LENGTH_LONG).show()
+                            },
                             modelName = activeModel ?: if (connectionStatus.connected) tr("Model") else null,
                             onOpenModelPicker = { modelPickerOpen = true },
                             pendingScreenshot = pendingScreenshot,
@@ -2011,6 +2069,8 @@ fun ChatScreen(
     ChatCategoryPrompts(
         prompt = categoryPrompt,
         names = categories.names,
+        useFolders = viewModel.useFolders.collectAsStateWithLifecycle().value,
+        onUseFolders = viewModel::setUseFolders,
         categoryOf = viewModel::categoryOf,
         onPrompt = { categoryPrompt = it },
         onFile = viewModel::fileChat,

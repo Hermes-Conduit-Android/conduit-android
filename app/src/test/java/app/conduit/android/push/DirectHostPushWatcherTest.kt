@@ -926,6 +926,181 @@ class DirectHostPushWatcherTest {
     }
 
     @Test
+    fun `pollReplies keeps a reply held while the app is in use, behind its cursor, and announces it once after`() = runBlocking {
+        val store = InMemoryPushStore()
+        var inUse = true
+        val dashboard = DashboardRequest { _, path, _, _, _ ->
+            when (path) {
+                DirectHostPushWatcher.PROFILE_SESSIONS_PATH -> json(
+                    """{"sessions":[{"id":"chat-a","title":"A","profile":"default","message_count":3,"last_active":1765280010.0}]}""",
+                )
+                DirectHostPushWatcher.LATEST_PREVIEW_PATH -> json(
+                    """{"sessions":{"chat-a":{"role":"assistant","text":"Done.","at":1765280010.0}}}""",
+                )
+                DirectHostPushWatcher.QUIET_TURNS_PATH -> json("""{"turn":{"session_id":"chat-a","quiet":false,"age_s":4.0}}""")
+                DirectHostPushWatcher.MUTED_CHATS_PATH -> json("""{"chats":[]}""")
+                else -> json("""{"waiting":[],"rings":[],"cards":[]}""")
+            }
+        }
+        val announced = mutableListOf<DirectAlert>()
+        val watcher = DirectHostPushWatcher(
+            dashboard = dashboard,
+            activeProfile = { "default" },
+            isSignedIn = { true },
+            memory = DirectPollMemory(store),
+            onAlert = { announced += it },
+            isHeld = { inUse },
+            readReplyCursor = { store.directReplyCursors[it] },
+            writeReplyCursor = { k, v -> store.directReplyCursors = store.directReplyCursors + (k to v) },
+        )
+        store.directReplyCursors = mapOf("default" to 1765280000.0)
+
+        assertEquals(0, watcher.pollOnce("default"))
+        assertTrue(announced.isEmpty())
+        assertEquals(1765280000.0, store.directReplyCursors["default"]!!, 0.0)
+
+        inUse = false
+        assertEquals(1, watcher.pollOnce("default"))
+        assertEquals(1765280010.0, store.directReplyCursors["default"]!!, 0.0)
+        assertEquals(0, watcher.pollOnce("default"))
+        assertEquals(1, announced.size)
+    }
+
+    @Test
+    fun `pollReplies reads a held reply at the cursor's own time again once the app is left`() = runBlocking {
+        val store = InMemoryPushStore()
+        var inUse = false
+        var count = 2
+        var lastActive = 1765280000.0
+        val dashboard = DashboardRequest { _, path, _, _, _ ->
+            when (path) {
+                DirectHostPushWatcher.PROFILE_SESSIONS_PATH -> json(
+                    """{"sessions":[{"id":"chat-a","title":"A","profile":"default","message_count":$count,"last_active":$lastActive}]}""",
+                )
+                DirectHostPushWatcher.LATEST_PREVIEW_PATH -> json(
+                    """{"sessions":{"chat-a":{"role":"assistant","text":"Done.","at":$lastActive}}}""",
+                )
+                DirectHostPushWatcher.QUIET_TURNS_PATH -> json("""{"turn":{"session_id":"chat-a","quiet":false,"age_s":4.0}}""")
+                DirectHostPushWatcher.MUTED_CHATS_PATH -> json("""{"chats":[]}""")
+                else -> json("""{"waiting":[],"rings":[],"cards":[]}""")
+            }
+        }
+        val announced = mutableListOf<DirectAlert>()
+        val watcher = DirectHostPushWatcher(
+            dashboard = dashboard,
+            activeProfile = { "default" },
+            isSignedIn = { true },
+            memory = DirectPollMemory(store),
+            onAlert = { announced += it },
+            isHeld = { inUse },
+            readReplyCursor = { store.directReplyCursors[it] },
+            writeReplyCursor = { k, v -> store.directReplyCursors = store.directReplyCursors + (k to v) },
+        )
+        // The first check notes where the chat stands; the reply then lands in the same second.
+        watcher.pollOnce("default")
+        count = 3
+        inUse = true
+        assertEquals(0, watcher.pollOnce("default"))
+        inUse = false
+        assertEquals(1, watcher.pollOnce("default"))
+        assertEquals(1, announced.size)
+    }
+
+    /** Two chats on a host without the replies feed; chat-a's last activity is later than its reply. */
+    private class HeldReplies(private val json: (String) -> JsonObject) {
+        val store = InMemoryPushStore().apply { directReplyCursors = mapOf("default" to 100.0) }
+        val announced = mutableListOf<DirectAlert>()
+        var inUse = true
+        var muted = ""
+        var muteLookupDown = false
+        var waiting = """{"waiting":[]}"""
+        var duringQuietLookup: () -> Unit = {}
+        val watcher: DirectHostPushWatcher = DirectHostPushWatcher(
+            dashboard = DashboardRequest { _, path, _, _, _ ->
+                when (path) {
+                    DirectHostPushWatcher.WAITING_PATH -> json(waiting)
+                    DirectHostPushWatcher.PROFILE_SESSIONS_PATH -> json(
+                        """{"sessions":[
+                          {"id":"chat-a","title":"A","profile":"default","message_count":3,"last_active":200.0},
+                          {"id":"chat-b","title":"B","profile":"default","message_count":3,"last_active":175.0}]}""",
+                    )
+                    DirectHostPushWatcher.LATEST_PREVIEW_PATH -> json(
+                        """{"sessions":{"chat-a":{"role":"assistant","text":"Done.","at":150.0},"chat-b":{"role":"user","text":"Hi","at":175.0}}}""",
+                    )
+                    DirectHostPushWatcher.QUIET_TURNS_PATH -> {
+                        duringQuietLookup()
+                        json("""{"turn":{"session_id":"chat-a","quiet":false,"age_s":4.0}}""")
+                    }
+                    DirectHostPushWatcher.MUTED_CHATS_PATH -> {
+                        check(!muteLookupDown) { "host unreachable" }
+                        json("""{"chats":[$muted]}""")
+                    }
+                    else -> json("""{"waiting":[],"rings":[],"cards":[]}""")
+                }
+            },
+            activeProfile = { "default" },
+            isSignedIn = { true },
+            memory = DirectPollMemory(store),
+            onAlert = { announced += it },
+            isHeld = { inUse },
+            readReplyCursor = { store.directReplyCursors[it] },
+            writeReplyCursor = { k, v -> store.directReplyCursors = store.directReplyCursors + (k to v) },
+        )
+    }
+
+    @Test
+    fun `opening a feed reply settles it when the next sweep falls back to sessions`() = runBlocking {
+        val host = HeldReplies(::json)
+        host.waiting = """{"now":100,"replies":[]}"""
+        host.watcher.pollOnce("default")
+        host.waiting = """{"now":160,"replies":[{"kind":"reply","id":"r","session_id":"chat-a","at":150,"body":"Done."}]}"""
+        host.watcher.pollOnce("default")
+        host.watcher.chatOpened(OpenedChat("default", listOf("chat-a")))
+        host.inUse = false
+        host.waiting = """{"now":800,"replies":[]}"""
+        host.watcher.pollOnce("default")
+        assertTrue(host.announced.isEmpty())
+        assertEquals(200.0, host.store.directReplyCursors["default"]!!, 0.0)
+    }
+
+    @Test
+    fun `pollReplies announces a held reply written before its chat's last activity`() = runBlocking {
+        val host = HeldReplies(::json)
+        host.watcher.pollOnce("default")
+        host.watcher.pollOnce("default")
+        assertTrue(host.announced.isEmpty())
+        host.inUse = false
+        host.watcher.pollOnce("default")
+        host.watcher.pollOnce("default")
+        assertEquals(listOf("chat-a"), host.announced.map { it.sessionId })
+    }
+
+    @Test
+    fun `pollReplies drops a held reply whose chat is opened during the quiet-turn lookup`() = runBlocking {
+        val host = HeldReplies(::json)
+        host.watcher.pollOnce("default")
+        host.inUse = false
+        host.duringQuietLookup = { host.watcher.chatOpened(OpenedChat("default", listOf("chat-a"))) }
+        host.watcher.pollOnce("default")
+        host.watcher.pollOnce("default")
+        assertTrue(host.announced.isEmpty())
+    }
+
+    @Test
+    fun `pollReplies keeps a held reply when the mute lookup fails`() = runBlocking {
+        val host = HeldReplies(::json)
+        host.watcher.pollOnce("default")
+        host.inUse = false
+        host.muted = """{"session_id":"chat-a"}"""
+        host.muteLookupDown = true
+        host.watcher.pollOnce("default")
+        assertTrue("not announced on an unknown mute", host.announced.isEmpty())
+        host.muteLookupDown = false
+        host.watcher.pollOnce("default")
+        assertTrue("muted, as the next lookup says", host.announced.isEmpty())
+    }
+
+    @Test
     fun `pollReplies suppresses quiet turns and muted chats, and fails open when quiet-turns is 404`() = runBlocking {
         val store = InMemoryPushStore().apply { directReplyCursors = mapOf("work" to 100.0) }
         var quietThrows404 = false

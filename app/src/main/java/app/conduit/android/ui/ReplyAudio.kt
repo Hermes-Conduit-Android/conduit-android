@@ -7,6 +7,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -57,8 +58,8 @@ internal val audioExtensions =
     setOf("mp3", "m2a", "m4a", "wav", "aac", "ogg", "oga", "opus", "flac", "caf", "aiff", "aif")
 
 /**
- * The one clip that plays, or will once it is loaded. Read Aloud, voice and dictation take no audio
- * focus, so they pause it here. Wake listening mutes media, so it is held off while a clip plays; it
+ * The one clip that plays, or will once it is loaded. Voice and dictation take no audio focus, so
+ * they pause it here, and so does Read Aloud. Wake listening mutes media, so it is held off while a clip plays; it
  * shares that hold with Read Aloud, so only the [current] clip may release it.
  */
 internal object InlineAudio {
@@ -212,7 +213,6 @@ internal fun AudioButton(clip: AudioClip, name: String) {
 }
 
 /** The only reader of the position, so its ticks redraw nothing else. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun AudioPosition(clip: AudioClip) {
     val player = clip.player ?: return
@@ -226,24 +226,42 @@ internal fun AudioPosition(clip: AudioClip) {
             if (!clip.playing) break
         }
     }
-    val label = tr("Playback position")
-    val time = "${mediaClock((position / 1000).toInt())} / ${mediaClock((clip.duration / 1000).toInt())}"
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    SeekBar(
+        position, clip.duration,
+        onDrag = {
+            dragging = true
+            position = it
+        },
+        onDrop = {
+            player.seekTo(position)
+            dragging = false
+        },
         // A tap that just misses the slider must not reach the card, which would pause.
         modifier = Modifier.pointerInput(Unit) { detectTapGestures {} },
-    ) {
+    )
+}
+
+/** A slider with the time beside it, in milliseconds, for a clip and for Read Aloud, whose length may still be [estimated]. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun SeekBar(
+    position: Long,
+    duration: Long,
+    onDrag: (Long) -> Unit,
+    onDrop: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    estimated: Boolean = false,
+) {
+    val label = tr("Playback position")
+    val time = "${mediaClock((position / 1000).toInt())} / ${if (estimated) "~" else ""}${mediaClock((duration / 1000).toInt())}"
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = modifier) {
         Slider(
             value = position.toFloat(),
-            onValueChange = {
-                dragging = true
-                position = it.toLong()
-            },
-            onValueChangeFinished = {
-                player.seekTo(position)
-                dragging = false
-            },
-            valueRange = 0f..clip.duration.toFloat(),
+            onValueChange = { onDrag(it.toLong()) },
+            onValueChangeFinished = onDrop,
+            enabled = enabled,
+            valueRange = 0f..duration.toFloat(),
             // Thin, like iOS' mini slider; the thumb's box keeps the touch area 48 dp tall.
             thumb = {
                 Box(Modifier.size(12.dp, 48.dp), contentAlignment = Alignment.Center) {
@@ -264,11 +282,16 @@ internal fun AudioPosition(clip: AudioClip) {
                 stateDescription = time
             },
         )
-        Text(
-            text = time,
-            color = ConduitColors.TextSecondary,
-            style = MaterialTheme.typography.labelSmall.tabularNumbers().copy(textDirection = TextDirection.Ltr),
-            modifier = Modifier.align(Alignment.CenterVertically),
-        )
+        Row(Modifier.align(Alignment.CenterVertically), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+            Text(
+                text = time,
+                color = ConduitColors.TextSecondary,
+                style = MaterialTheme.typography.labelSmall.tabularNumbers().copy(textDirection = TextDirection.Ltr),
+            )
+            // The rest of the audio is still on its way.
+            if (estimated) {
+                CircularProgressIndicator(Modifier.size(12.dp).semantics { contentDescription = tr("Loading…") }, color = ConduitColors.Accent, strokeWidth = 1.5.dp)
+            }
+        }
     }
 }

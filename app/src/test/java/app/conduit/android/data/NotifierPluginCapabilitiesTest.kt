@@ -39,6 +39,9 @@ class NotifierPluginCapabilitiesTest {
                     "bot-work-settings",
                     "dashboard-profiles",
                     "waiting-list",
+                    "hermes-calls",
+                    "pulse",
+                    "bot-directory",
                     "work-adopt",
                     "work-call-ended"
                   ]
@@ -60,6 +63,9 @@ class NotifierPluginCapabilitiesTest {
         assertTrue(parsed.servesBotWorkSettings)
         assertTrue(parsed.usesConduitProfileParam)
         assertTrue(parsed.servesWaitingList)
+        assertTrue(parsed.mayServe(NotifierPluginCapabilities.CAPABILITY_HERMES_CALLS))
+        assertTrue(parsed.mayServe(NotifierPluginCapabilities.CAPABILITY_PULSE))
+        assertTrue(parsed.mayServe(NotifierPluginCapabilities.CAPABILITY_BOT_DIRECTORY))
         assertTrue(parsed.servesWorkAdopt)
         assertTrue(parsed.servesWorkCallEnded)
         assertEquals("conduit_profile", parsed.dashboardProfileParameter)
@@ -80,6 +86,8 @@ class NotifierPluginCapabilitiesTest {
         assertEquals("profile", parsed.dashboardProfileParameter)
         assertFalse(parsed.mightSupport("bot-workstreams"))
         assertFalse(parsed.mayServe("bot-workstreams"))
+        assertFalse(parsed.mayServe(NotifierPluginCapabilities.CAPABILITY_PULSE))
+        assertFalse(parsed.mayServe(NotifierPluginCapabilities.CAPABILITY_BOT_DIRECTORY))
         assertTrue(parsed.mayServe("waiting-list"))
     }
 

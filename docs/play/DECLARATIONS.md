@@ -41,7 +41,7 @@ location (coarse/fine) needs no declaration.
 
 ### Health Connect (`android.permission.health.READ_*`, 24 permissions)
 
-**Declaration data types** (each is read only for the groups the user
+**Declaration data types for sharing** (limited to the groups the user
 turns on in Settings > Health, after the in-app consent below *and*
 Health Connect's own per-group permission):
 
@@ -59,7 +59,9 @@ Health Connect's own per-group permission):
   sync in Settings > Health deliver new readings while Conduit is
   closed.
 
-**Prominent disclosure (before any Health Connect prompt):**
+Widgets request only the steps, floors, distance, active calories, hydration or nutrition they display, with optional `READ_HEALTH_DATA_IN_BACKGROUND` requested separately. Before asking, the widget names the totals in “Reads %s from Health Connect on this phone. The widget never sends these totals anywhere.”
+
+**Prominent disclosure before asking for sharing permissions**
 
 > Conduit sends the health data you chose to the %s profile on %s, sealed
 > end to end. It never goes through Conduit's notification relay, and
@@ -82,6 +84,48 @@ promotion. **Demo video:** [FILL: Settings > Calls from Hermes → Test
 call with the screen locked → call UI appears → answer from lock screen
 → voice conversation]. If the calling-app exception is refused, remove
 the permission for v1 (calls then arrive as heads-up notifications).
+
+### Media playback foreground service (`FOREGROUND_SERVICE_MEDIA_PLAYBACK`)
+
+**Use:** speaking a reply the user asked for. When the user leaves the
+assistant or locks the phone while Hermes is answering, the answer is
+read aloud with Android's media controls (**Pause**, **Stop**). The
+service starts only after the user's own question or tap on Read Aloud,
+and it ends when the reply does, when the chat needs the user, or after
+ten minutes without an answer. It records nothing. **Demo video:** [FILL:
+ask the assistant a question → lock the phone → pause and stop the reply
+on the lock screen].
+
+### Microphone foreground service (`FOREGROUND_SERVICE_MICROPHONE`)
+
+**Use:** talking to the assistant from its floating bubble. The bubble is
+off by default. When the user taps it over another app, the service starts,
+one spoken turn is heard and sent to the user's own Hermes server, and the
+service stops with the microphone: when the user finishes speaking, taps
+again, closes the bubble or locks the phone. It never starts without a tap.
+**Second use:** the wake phrase with the screen off or the phone locked, off
+by default. It runs only if the user turns on **Listen while locked** and has
+made Conduit the phone's digital assistant. The phone itself listens for the
+user's phrase; no sound is sent or saved. A notification with **Stop** shows
+the whole time, and by default it listens only while charging.
+**Demo video:** [FILL: leave an assistant chat → open another app → tap the
+bubble → ask a question → the ring shows it listening, then hear the
+answer. Then: add a wake phrase →
+turn on Listen while locked → connect a charger → lock the phone → the notification
+→ say the phrase → unlock → the assistant listens].
+
+### Display over other apps (`SYSTEM_ALERT_WINDOW`)
+
+**Use:** an optional floating bubble that brings the assistant's chat back
+after the user leaves it. It is off by default. The user turns on
+**Floating bubble** in settings or from **Continue in bubble** in a saved
+chat, reads why the permission is needed and allows it on Android's own
+screen. The 64 dp bubble shows the bot's picture and its status. It appears
+when the user leaves an assistant chat or chooses **Continue in bubble** and
+goes when held or dragged to the bottom. A tap talks to the assistant.
+It shows no ads and no message
+text, and covers nothing else. Everything else works
+without the permission.
 
 ## 2. Data safety form
 

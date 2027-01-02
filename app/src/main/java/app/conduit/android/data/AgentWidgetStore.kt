@@ -34,9 +34,15 @@ object AgentWidgetStore {
         _refreshFinished.update { it + (widgetId to ((it[widgetId] ?: 0L) + 1L)) }
     }
 
+    /** The stored text and its records: one redraw reads them many times, on the main thread. */
+    private var decoded: Pair<String, List<AgentWidgetRecord>>? = null
+
     @Synchronized
-    fun all(context: Context): List<AgentWidgetRecord> =
-        AgentWidgetCodec.decodeList(prefs(context).getString(KEY_RECORDS, null))
+    fun all(context: Context): List<AgentWidgetRecord> {
+        val raw = prefs(context).getString(KEY_RECORDS, null) ?: return emptyList()
+        decoded?.let { (text, records) -> if (text == raw) return records }
+        return AgentWidgetCodec.decodeList(raw).also { decoded = raw to it }
+    }
 
     @Synchronized
     fun get(context: Context, id: String): AgentWidgetRecord? =
@@ -44,7 +50,7 @@ object AgentWidgetStore {
 
     @Synchronized
     fun recordForAppWidget(context: Context, appWidgetId: Int): AgentWidgetRecord? =
-        all(context).firstOrNull { it.appWidgetId == appWidgetId }
+        all(context).firstOrNull { appWidgetId in it.placements }
 
     /**
      * The record on [dashboardId] with this exact spec (ignoring its id), so a
@@ -53,7 +59,7 @@ object AgentWidgetStore {
     @Synchronized
     fun findBySpec(context: Context, spec: AgentWidgetSpec, dashboardId: String): AgentWidgetRecord? =
         all(context).firstOrNull {
-            it.dashboardId.equals(dashboardId, ignoreCase = true) && it.spec.copy(id = null) == spec.copy(id = null)
+            it.dashboardId.equals(dashboardId, ignoreCase = true) && it.spec.copy(id = null) == spec.copy(id = null, truncated = false)
         }
 
     /**
@@ -69,18 +75,24 @@ object AgentWidgetStore {
         prefs(context).edit().putString(KEY_CARD_PREFIX + key, id).apply()
     }
 
-    /** Applies [change] to the latest stored copy of one record; returns the result, or null when it's gone. */
+    /**
+     * Applies [change] to the latest stored copy of one record, then [others] to the rest in the same write.
+     * Returns the changed record, or null when it's gone; [others] still applies then.
+     */
     @Synchronized
     fun update(
         context: Context,
         id: String,
         nonce: String? = null,
+        others: (AgentWidgetRecord) -> AgentWidgetRecord = { it },
         change: (AgentWidgetRecord) -> AgentWidgetRecord,
     ): AgentWidgetRecord? {
         val records = all(context)
-        val current = records.firstOrNull { it.id == id && (nonce == null || it.nonce == nonce) } ?: return null
-        val next = change(current)
-        write(context, records.map { if (it.id == id) next else it })
+        val current = records.firstOrNull { it.id == id && (nonce == null || it.nonce == nonce) }
+        val next = current?.let(change)
+        if (current != null && next != null) dropOldPictures(context, current, next)
+        val changed = records.map { if (it === current) next ?: it else others(it) }
+        if (current != null || changed != records) write(context, changed)
         return next
     }
 
@@ -104,11 +116,15 @@ object AgentWidgetStore {
             ?.takeIf { it.dashboardId.equals(dashboardId, ignoreCase = true) }
         if (existing != null) {
             val updatedSpec = spec.copy(id = existing.id)
+            val newProfile = profile.ifBlank { "default" }
             val updated = existing.copy(
                 spec = updatedSpec,
-                profile = profile.ifBlank { "default" },
-                state = AgentWidgetLogic.carryState(existing.spec, updatedSpec, existing.state),
+                profile = newProfile,
+                state = AgentWidgetLogic.stateAfterSaving(existing, updatedSpec, newProfile),
+                // A refresh or a button prompt still running for another profile must not write into this one.
+                nonce = if (newProfile == existing.profile) existing.nonce else AgentWidgetLogic.newId(),
             )
+            dropOldPictures(context, existing, updated)
             write(context, records.map { if (it.id == existing.id) updated else it })
             return updated
         }
@@ -142,6 +158,27 @@ object AgentWidgetStore {
     ): AgentWidgetRecord? = update(context, id, nonce) { it.copy(state = change(it.state)) }
 
     /**
+     * Drops what was tapped on [dashboardId]'s widgets and hasn't finished: the sign-in it was meant for has ended.
+     * The new nonce ends every job still queued or running. False when that couldn't be written.
+     */
+    @Synchronized
+    fun dropPending(context: Context, dashboardId: String): Boolean {
+        val records = all(context)
+        if (records.none { it.dashboardId.equals(dashboardId, ignoreCase = true) }) return true
+        val next = records.map { record ->
+            if (!record.dashboardId.equals(dashboardId, ignoreCase = true)) return@map record
+            val state = record.state
+            record.copy(nonce = AgentWidgetLogic.newId(), state = state.copy(
+                saving = emptyMap(), undoing = emptyMap(), offers = emptyMap(), savedUntil = 0, running = emptyMap(),
+                values = state.values + state.running.mapValues { tr("Interrupted — check the chat") },
+            ))
+        }
+        val written = prefs(context).edit().putString(KEY_RECORDS, AgentWidgetCodec.encodeList(next)).commit()
+        _revision.value++
+        return written
+    }
+
+    /**
      * Counts one agent call against today's cap before it is sent, so an
      * interrupted job can't spend the same allowance twice. False at the cap.
      */
@@ -157,18 +194,20 @@ object AgentWidgetStore {
 
     /** Ties a widget record to the launcher's appWidgetId; one record per placement. */
     @Synchronized
-    fun bind(context: Context, appWidgetId: Int, widgetId: String, nonce: String? = null) {
+    fun bind(context: Context, appWidgetId: Int, widgetId: String, nonce: String? = null): AgentWidgetRecord? {
         val records = all(context)
-        if (records.none { it.id == widgetId && (nonce == null || it.nonce == nonce) }) return
+        val widget = records.firstOrNull { it.id == widgetId && (nonce == null || it.nonce == nonce) } ?: return null
+        val placed = widget.copy(placements = widget.placements + appWidgetId)
         val next = records.map { record ->
             when {
-                record.id == widgetId -> record.copy(appWidgetId = appWidgetId)
-                record.appWidgetId == appWidgetId -> record.copy(appWidgetId = null)
+                record.id == widgetId -> placed
+                appWidgetId in record.placements -> record.copy(placements = record.placements - appWidgetId)
                 else -> record
             }
         }
         prefs(context).edit().remove(KEY_PENDING_PIN).apply()
         write(context, next)
+        return placed
     }
 
     /** The widget the chat card just asked the launcher to place, so the new placement gets that one. */
@@ -184,29 +223,29 @@ object AgentWidgetStore {
     @Synchronized
     fun bindUnplaced(context: Context, appWidgetId: Int): AgentWidgetRecord? {
         recordForAppWidget(context, appWidgetId)?.let { return it }
-        val unplaced = all(context).filter { it.appWidgetId == null }
+        val unplaced = all(context).filter { it.placements.isEmpty() }
         val pending = prefs(context).getString(KEY_PENDING_PIN, null)
         val candidate = unplaced.firstOrNull { it.id == pending } ?: unplaced.maxByOrNull { it.createdAt } ?: return null
-        bind(context, appWidgetId, candidate.id)
-        return get(context, candidate.id)
+        return bind(context, appWidgetId, candidate.id)
     }
 
     @Synchronized
     fun delete(context: Context, id: String) {
         write(context, all(context).filterNot { it.id == id })
+        if (AgentWidgetParse.isSafeId(id)) pictureDir(context, id).deleteRecursively()
     }
 
-    /** The launcher removed a placement: the record stays (its page can re-pin it) but stops refreshing. */
+    /** Only the last removal stops background refreshes. */
     @Synchronized
     fun unbindAppWidget(context: Context, appWidgetId: Int) {
         val records = all(context)
-        write(context, records.map { if (it.appWidgetId == appWidgetId) it.copy(appWidgetId = null) else it })
+        write(context, records.map { it.copy(placements = it.placements - appWidgetId) })
     }
 
     /**
      * Arms "Tap again" for one exact action on one placement. The key holds
-     * the placement, widget, block and a hash of the prompt, separated by a
-     * character ids can't contain, so an edited prompt needs its own taps.
+     * the placement, widget, its nonce, block and a hash of the prompt, separated by
+     * a character ids can't contain, so an edited prompt or another profile needs its own taps.
      */
     @Synchronized
     fun armConfirm(context: Context, key: String, now: Long = System.currentTimeMillis()) {
@@ -221,6 +260,11 @@ object AgentWidgetStore {
         return armedAt > 0L && now - armedAt in 0..AgentWidgetLogic.CONFIRM_WINDOW_MS
     }
 
+    /** When the next "Tap again" runs out, so its button can get its own label back. */
+    fun nextConfirmExpiry(context: Context, now: Long): Long? = prefs(context).all.entries
+        .mapNotNull { (key, at) -> (at as? Long)?.takeIf { key.startsWith(KEY_CONFIRM_PREFIX) } }
+        .map { it + AgentWidgetLogic.CONFIRM_WINDOW_MS + 1 }.filter { it > now }.minOrNull()
+
     /** True when the action was armed within the confirm window; clears the arm either way. */
     @Synchronized
     fun consumeConfirm(context: Context, key: String, now: Long = System.currentTimeMillis()): Boolean {
@@ -229,13 +273,20 @@ object AgentWidgetStore {
         return armed
     }
 
-    fun confirmKey(appWidgetId: Int, widgetId: String, blockId: String, action: AgentWidgetAction.Prompt): String =
-        listOf(appWidgetId.toString(), widgetId, blockId, AgentWidgetLogic.actionKey(action)).joinToString(":")
+    fun confirmKey(appWidgetId: Int, record: AgentWidgetRecord, blockId: String, action: AgentWidgetAction): String =
+        listOf(appWidgetId.toString(), record.id, record.nonce, blockId, AgentWidgetLogic.actionKey(action)).joinToString(":")
 
     private fun write(context: Context, records: List<AgentWidgetRecord>) {
         prefs(context).edit().putString(KEY_RECORDS, AgentWidgetCodec.encodeList(records)).apply()
         _revision.value++
     }
+
+    /** Other edits keep the files, so the widget still has its pictures offline. */
+    private fun dropOldPictures(context: Context, old: AgentWidgetRecord, new: AgentWidgetRecord) {
+        if (old.profile != new.profile || old.spec.pictures != new.spec.pictures) pictureDir(context, old.id).deleteRecursively()
+    }
+
+    internal fun pictureDir(context: Context, id: String) = java.io.File(context.cacheDir, "widget-$id")
 
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)

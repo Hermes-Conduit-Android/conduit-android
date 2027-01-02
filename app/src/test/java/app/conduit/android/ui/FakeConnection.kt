@@ -19,12 +19,16 @@ import app.conduit.android.proto.ReactionResult
 import app.conduit.android.proto.ReactionTarget
 import app.conduit.android.proto.RedirectOutcome
 import app.conduit.android.proto.SessionCompress
+import app.conduit.android.proto.SessionControlAction
+import app.conduit.android.proto.SessionControlAnswer
+import app.conduit.android.proto.SessionControlSnapshot
 import app.conduit.android.proto.SessionSummary
 import app.conduit.android.proto.SessionUsageReadout
 import app.conduit.android.proto.SlashCatalog
 import app.conduit.android.proto.SlashExecResult
 import app.conduit.android.proto.StreamEvent
 import app.conduit.android.proto.WorkspaceFolders
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -33,6 +37,9 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
     override val state = MutableStateFlow(SocketState.Open)
     override val status = MutableStateFlow(app.conduit.android.data.ConnectionStatus())
     override val events = MutableSharedFlow<StreamEvent>(extraBufferCapacity = 8192)
+    override val chatPinChanges = MutableSharedFlow<ChatPinChange>()
+    override var bubbleDrafts = java.util.concurrent.ConcurrentHashMap<Pair<String, String>, BubbleDraft>()
+    override val chatRemovals = MutableSharedFlow<Pair<String, String>>()
     override val reconnected = MutableSharedFlow<Unit>(extraBufferCapacity = 8192)
     override val lastError = MutableStateFlow<app.conduit.android.net.AuthError?>(null)
     override val pluginCapabilities = MutableStateFlow(NotifierPluginCapabilities())
@@ -55,6 +62,17 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
 
     override fun needsYouApi(): NeedsYouApi? = needsYouApiResult
     override suspend fun activeSessions(profile: String) = activeSessionsResult
+
+    var hostedApps: app.conduit.android.data.HostedAppsApi? = null
+    override fun hostedAppsApi(profile: String?) = hostedApps
+
+    var connectors = emptyList<app.conduit.android.data.ConnectorServer>()
+    override suspend fun connectorServers() = connectors
+    val connectorTests = mutableListOf<String>()
+    override suspend fun testConnector(name: String): app.conduit.android.data.ConnectorProbe {
+        connectorTests += name
+        return app.conduit.android.data.ConnectorProbe(true, null, emptyList())
+    }
 
     var lastCredentials: Credentials? = null
     override val dashboardProfile = MutableStateFlow<String?>(null)
@@ -108,6 +126,12 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
     var slashExecError: Throwable? = null
     var slashExecHandler: ((String, String) -> SlashExecResult)? = null
     val slashExecCalls = mutableListOf<Pair<String, String>>()   // (id, command)
+
+    // goal, loop and heartbeat
+    var sessionControlRead: suspend (String) -> SessionControlSnapshot? = { null }
+    var sessionControlRun: suspend (SessionControlAction) -> SessionControlAnswer = { SessionControlAnswer(null, null) }
+    val sessionControlReads = mutableListOf<String>()
+    val sessionControlCalls = mutableListOf<Triple<String, SessionControlAction, Int?>>()   // (id, action, index)
 
     // interrupt
     val interruptCalls = mutableListOf<String>()
@@ -170,6 +194,7 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
     var profilesResult: List<String> = listOf("default")
     var botRosterResult: app.conduit.android.proto.BotRosterSnapshot? = null
     var botRosterError: Throwable? = null
+    var botRosterGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
     val botAvatars = mutableMapOf<String, ByteArray>()
     var sessionsError: Throwable? = null
     var sessionsCalls = 0
@@ -231,8 +256,18 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
         return sessionsResult
     }
     override suspend fun profiles(): List<String> = profilesResult
-    override suspend fun botRoster(): app.conduit.android.proto.BotRosterSnapshot? =
-        botRosterError?.let { throw it } ?: botRosterResult
+    /** Chats by profile for [profileChats]; [sessionsError] fails it too. */
+    var profileChatsResult: Map<String, List<SessionSummary>> = emptyMap()
+    override suspend fun profileChats(profile: String, limit: Int): List<SessionSummary> {
+        sessionsError?.let { throw it }
+        return profileChatsResult[profile].orEmpty().take(limit)
+    }
+    override suspend fun botRoster(): app.conduit.android.proto.BotRosterSnapshot? {
+        botRosterGate?.await()
+        botRosterError?.let { throw it }
+        return botRosterResult
+    }
+    override val botRosters = MutableSharedFlow<app.conduit.android.proto.BotRosterSnapshot>(extraBufferCapacity = 8)
     override suspend fun botAvatar(name: String): ByteArray? = botAvatars[name]
     override suspend fun modelDefaults(): app.conduit.android.data.ProfileModelDefaults? {
         modelDefaultsCalls++
@@ -256,12 +291,17 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
     var createSessionError: Throwable? = null
     var createSessionResult: ChatIds = ChatIds(live = "live-new", stored = "stored-new")
     var createSessionGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+    val createSessionProfiles = mutableListOf<String?>()
 
-    override suspend fun createSession(): ChatIds {
+    override suspend fun createSession(): ChatIds = createSession(profile = null)
+
+    override suspend fun createSession(profile: String?): ChatIds {
+        createSessionProfiles += profile
         createSessionGate?.await()
         createSessionError?.let { throw it }
         return createSessionResult
     }
+
 
     override suspend fun resume(stored: String, profile: String?, expectedGeneration: Int?): Resumed {
         resumeCalls += stored
@@ -354,6 +394,16 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
         return slashExecResult
     }
 
+    override suspend fun sessionControl(id: String): SessionControlSnapshot? {
+        sessionControlReads += id
+        return sessionControlRead(id)
+    }
+
+    override suspend fun runSessionControl(id: String, action: SessionControlAction, index: Int?): SessionControlAnswer {
+        sessionControlCalls += Triple(id, action, index)
+        return sessionControlRun(action)
+    }
+
     override suspend fun interrupt(id: String) { interruptCalls += id }
 
     // retry and branch
@@ -385,8 +435,23 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
 
     override suspend fun answerWaitingApproval(a: Approval, choice: String, profile: String?): app.conduit.android.push.ApprovalAnswerOutcome {
         waitingApprovalCalls += WaitingApprovalCall(a, choice, profile)
+        waitingApprovalGate?.await()
         waitingApprovalError?.let { throw it }
         return waitingApprovalOutcome
+    }
+
+    /** Holds [answerWaitingApproval]'s answer until it completes. */
+    var waitingApprovalGate: CompletableDeferred<Unit>? = null
+
+    /** What [waitingApprovalStands] answers, in turn; the last one stays. Empty: this host keeps no waiting list. */
+    val waitingApprovalStands = ArrayDeque<Boolean>()
+    val waitingApprovalChecks = mutableListOf<String?>()
+    var waitingApprovalStandsError: Throwable? = null
+
+    override suspend fun waitingApprovalStands(a: Approval, profile: String?): Boolean? {
+        waitingApprovalChecks += profile
+        waitingApprovalStandsError?.let { throw it }
+        return if (waitingApprovalStands.size > 1) waitingApprovalStands.removeFirst() else waitingApprovalStands.firstOrNull()
     }
 
     override suspend fun findBotChatSession(profile: String): List<app.conduit.android.proto.BotChatLookupRow>? {
@@ -431,14 +496,19 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
         return renameResult ?: title
     }
 
+    /** Holds a pin write open until completed. */
+    var pinGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+
     override suspend fun setPinned(sessionId: String, pinned: Boolean, profile: String) {
         pinCalls += PinCall(sessionId, pinned, profile)
+        pinGate?.await()
         pinError?.let { throw it }
     }
 
     override suspend fun setArchived(sessionId: String, archived: Boolean, profile: String) {
         archiveCalls += ArchiveCall(sessionId, archived, profile)
         archiveError?.let { throw it }
+        if (archived) chatRemoved(profile, sessionId)
     }
 
     data class UnreadCall(val id: String, val unread: Boolean, val profile: String)
@@ -453,6 +523,7 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
     override suspend fun deleteSession(sessionId: String, profile: String) {
         deleteCalls += sessionId to profile
         deleteError?.let { throw it }
+        chatRemoved(profile, sessionId)
     }
 
     override suspend fun doneIds(profile: String): Set<String> {
@@ -531,6 +602,7 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
     // projects (plan 2, task 2.7 slice B)
     var projectsResult: List<ProjectSummary> = emptyList()
     var projectsError: Throwable? = null
+    var projectsGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
     val projectsCalls = mutableListOf<String?>()
     var projectSessionsResult: ProjectSessionDetail? = null
     var projectSessionsError: Throwable? = null
@@ -607,6 +679,7 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
 
     override suspend fun projects(profile: String?): List<ProjectSummary> {
         projectsCalls += profile
+        projectsGate?.await()
         projectsError?.let { throw it }
         return projectsResult
     }

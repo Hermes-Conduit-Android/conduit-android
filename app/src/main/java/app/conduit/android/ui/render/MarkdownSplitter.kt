@@ -6,8 +6,8 @@ import java.util.Locale
 
 /**
  * Splits a Markdown document into renderable segments: plain Markdown text,
- * math, Mermaid diagrams, standalone HTML pages, `::preview` cards and
- * published `::page`s.
+ * display math, Mermaid diagrams, standalone HTML pages, `::preview` cards and
+ * published `::page`s. Inline formulas stay in the text as their source.
  *
  * Line-oriented and O(n) so a 2 000-line code block or a 200-row table
  * splits in well under 200 ms. Malformed/unterminated constructs are left
@@ -240,26 +240,10 @@ private fun splitMarkdownImpl(input: String, files: Boolean = true, complete: Bo
             continue
         }
 
-        // Inline math splitting on this line (currency-safe)
-        val inlineParts = splitInlineMath(line)
-        if (inlineParts.size == 1 && inlineParts[0] is TextSegment && inlineParts[0].raw == line) {
-            if (textBuf.isNotEmpty()) textBuf.append('\n')
-            textBuf.append(line)
-        } else {
-            flushText()
-            for (p in inlineParts) {
-                when (p) {
-                    is TextSegment -> {
-                        if (textBuf.isNotEmpty() && !textBuf.endsWith("\n")) textBuf.append('\n')
-                        textBuf.append(p.text)
-                    }
-                    else -> {
-                        flushText()
-                        out.add(p)
-                    }
-                }
-            }
-        }
+        // Inline formulas (`$…$`, `\(…\)`) stay in the text as written so they never cut
+        // a sentence, list item or quote; InlineMarkdownParser draws their source in the line.
+        if (textBuf.isNotEmpty()) textBuf.append('\n')
+        textBuf.append(line)
         i++
     }
 
@@ -312,14 +296,20 @@ private val PREVIEW_PATH_REGEX = Regex("""path\s*=\s*(?:"([^"]*)"|'([^']*)')""")
 private val BOARD_LINE_REGEX = Regex("""^::conduit-board\{\s*id\s*=\s*["'][^"']*["']\s*\}$""")
 
 private val PAGE_LINE_REGEX = Regex("""^::page\{(.*)\}$""")
-private val PAGE_ID_REGEX = Regex("""\bid\s*=\s*["']([^"']*)["']""")
-private val PAGE_VERSION_REGEX = Regex("""\bv\s*=\s*["'](\d+)["']""")
+private val PAGE_ATTRIBUTE_REGEX = Regex("""(?<![\w-])(id|v)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=]+)(?!\S))""")
 
-/** `::page{id="…"}`, or with a version `::page{id="…" v="2"}` (the plugin's `page_store.directive`). */
+/**
+ * `::page{id="…"}`, or with a version `::page{id="…" v="2"}` (the plugin's `page_store.directive`), quoted or
+ * bare. A version that is no whole number leaves the line as text: read as left out, it would draw the current
+ * page for a reply that named another (iOS `PageDirective`).
+ */
 private fun parsePage(line: String): PageSegment? {
-    val attrs = PAGE_LINE_REGEX.find(line)?.groupValues?.get(1) ?: return null
-    val id = PAGE_ID_REGEX.find(attrs)?.groupValues?.get(1)?.takeIf(PagesApi::isPageId) ?: return null
-    return PageSegment(id, PAGE_VERSION_REGEX.find(attrs)?.groupValues?.get(1)?.toIntOrNull())
+    val body = PAGE_LINE_REGEX.find(line)?.groupValues?.get(1) ?: return null
+    val attributes = PAGE_ATTRIBUTE_REGEX.findAll(body)
+        .associate { it.groupValues[1] to it.groupValues.drop(2).joinToString("").trim() }
+    val id = attributes["id"]?.takeIf(PagesApi::isPageId) ?: return null
+    val version = attributes["v"] ?: return PageSegment(id, null)
+    return version.toIntOrNull()?.takeIf { it > 0 }?.let { PageSegment(id, it) }
 }
 
 private fun parsePreview(line: String): PreviewSegment? {
@@ -457,117 +447,3 @@ private fun looksLikeRichHtmlContainer(lines: List<String>, start: Int, rootTag:
 private val INLINE_PROSE_TAGS = setOf(
     "b", "strong", "i", "em", "u", "ins", "s", "del", "strike", "mark", "kbd", "code", "sup", "sub", "br", "a", "span",
 )
-
-private fun splitInlineMath(line: String): List<MarkdownSegment> {
-    val result = mutableListOf<MarkdownSegment>()
-    val buf = StringBuilder()
-    var i = 0
-    val s = line
-    val n = s.length
-    while (i < n) {
-        // Escaped dollar sign \$ stays literal text (handled by inline Markdown unescaper).
-        if (s[i] == '\\' && i + 1 < n && s[i + 1] == '$') {
-            buf.append("\\$")
-            i += 2
-            continue
-        }
-        // Inline code span: copy verbatim so `$` or `\(` inside backticks never triggers math.
-        if (s[i] == '`') {
-            var run = i
-            while (run < n && s[run] == '`') run++
-            val bt = s.substring(i, run)
-            var j = s.indexOf(bt, run)
-            j = if (j < 0) n else j + bt.length
-            buf.append(s, i, j)
-            i = j
-            continue
-        }
-        // \( ... \)
-        if (i + 1 < n && s[i] == '\\' && s[i + 1] == '(') {
-            val end = s.indexOf("\\)", i + 2)
-            if (end > i + 2) {
-                if (buf.isNotEmpty()) {
-                    result.add(TextSegment(buf.toString()))
-                    buf.setLength(0)
-                }
-                result.add(MathSegment(s.substring(i + 2, end).trim(), display = false))
-                i = end + 2
-                continue
-            }
-        }
-        // \[ ... \] inline
-        if (i + 1 < n && s[i] == '\\' && s[i + 1] == '[') {
-            val end = s.indexOf("\\]", i + 2)
-            if (end > i + 2) {
-                if (buf.isNotEmpty()) {
-                    result.add(TextSegment(buf.toString()))
-                    buf.setLength(0)
-                }
-                result.add(MathSegment(s.substring(i + 2, end).trim(), display = true))
-                i = end + 2
-                continue
-            }
-        }
-        // Currency-safe single-dollar inline math: $ ... $
-        // Follows Pandoc / KaTeX rules so "$50 and $100", "$10-$20", "$HOME/$USER" stay text.
-        if (s[i] == '$' && isValidMathOpenDollar(s, i)) {
-            val end = findClosingMathDollar(s, i + 1)
-            if (end > i + 1) {
-                val latex = s.substring(i + 1, end)
-                if (buf.isNotEmpty()) {
-                    result.add(TextSegment(buf.toString()))
-                    buf.setLength(0)
-                }
-                result.add(MathSegment(latex, display = false))
-                i = end + 1
-                continue
-            }
-        }
-        buf.append(s[i])
-        i++
-    }
-    if (buf.isNotEmpty()) result.add(TextSegment(buf.toString()))
-    if (result.isEmpty()) result.add(TextSegment(line))
-    return result
-}
-
-private fun isValidMathOpenDollar(s: String, idx: Int): Boolean {
-    val n = s.length
-    if (idx + 1 >= n) return false
-    // Must not be part of $$ or preceded by \ or an alphanumeric character (e.g. USD$50).
-    if (idx > 0 && (s[idx - 1] == '$' || s[idx - 1] == '\\' || s[idx - 1].isLetterOrDigit())) return false
-    val next = s[idx + 1]
-    // Opening $ cannot be followed by whitespace or another $.
-    if (next == '$' || next.isWhitespace()) return false
-    return true
-}
-
-private fun findClosingMathDollar(s: String, start: Int): Int {
-    val n = s.length
-    var j = start
-    while (j < n) {
-        val ch = s[j]
-        if (ch == '\\' && j + 1 < n) {
-            j += 2
-            continue
-        }
-        if (ch == '`') {
-            // Do not match across an inline code span.
-            return -1
-        }
-        if (ch == '$') {
-            // Closing $ cannot be preceded by whitespace, nor immediately followed by
-            // another $ or an alphanumeric char (blocks "$50-$100", "$50/$100", "$HOME/$USER").
-            val prev = s[j - 1]
-            val followedByAlnumOrDollar = j + 1 < n && (s[j + 1].isLetterOrDigit() || s[j + 1] == '$')
-            if (!prev.isWhitespace() && !followedByAlnumOrDollar) {
-                return j
-            }
-            // If this $ failed as a closing delimiter (e.g. "$50 and $100"), abort this
-            // candidate rather than pairing with a third $ further down the line.
-            return -1
-        }
-        j++
-    }
-    return -1
-}

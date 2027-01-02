@@ -438,7 +438,11 @@ private fun FeedReportListRow(
             }
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            source?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = ConduitColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            val origin = listOfNotNull(source, report.filedBy).joinToString(" · ")
+            if (origin.isNotEmpty()) {
+                Text(origin, style = MaterialTheme.typography.labelSmall, color = ConduitColors.TextSecondary,
+                    maxLines = if (report.byHermes) Int.MAX_VALUE else 1, overflow = TextOverflow.Ellipsis)
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 FeedSeverityIcon(report.severity, Modifier.padding(top = 2.dp))
                 Text(

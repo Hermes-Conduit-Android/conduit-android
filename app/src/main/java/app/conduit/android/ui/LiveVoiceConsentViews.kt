@@ -24,7 +24,7 @@ import app.conduit.android.data.trf
 import app.conduit.android.ui.theme.AccentButtonStyle
 import app.conduit.android.ui.theme.ConduitAccentButton
 import app.conduit.android.ui.theme.ConduitColors
-import app.conduit.android.voice.live.DirectLiveProvider
+import app.conduit.android.voice.live.LiveVoiceProvider
 
 /**
  * The one-time question before a live provider first hears the user, shown in place of the call
@@ -32,7 +32,7 @@ import app.conduit.android.voice.live.DirectLiveProvider
  */
 @Composable
 internal fun LiveVoiceConsentPanel(
-    provider: DirectLiveProvider,
+    provider: LiveVoiceProvider,
     onAllow: () -> Unit,
     onNotNow: () -> Unit,
     modifier: Modifier = Modifier,
@@ -80,11 +80,11 @@ internal fun LiveVoiceConsentPanel(
     }
 }
 
-private fun callPhotosGoTo(provider: DirectLiveProvider): String = trf("Photos you take during a call go to %s too.", provider.company)
+private fun callPhotosGoTo(provider: LiveVoiceProvider): String = trf("Photos you take during a call go to %s too.", provider.company)
 
 /** In a live provider's Voice settings: who hears the call, and the way to take the OK back (iOS `LiveVoiceConsentRow`). */
 @Composable
-internal fun LiveVoiceConsentRow(provider: DirectLiveProvider, granted: Boolean, onTakeBack: () -> Unit) {
+internal fun LiveVoiceConsentRow(provider: LiveVoiceProvider, granted: Boolean, onTakeBack: () -> Unit) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,

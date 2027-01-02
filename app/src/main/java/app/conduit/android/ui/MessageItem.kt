@@ -63,6 +63,7 @@ import androidx.compose.material.icons.rounded.Web
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -70,6 +71,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -101,9 +103,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.conduit.android.data.Attachment
-import app.conduit.android.data.MiniAppGuidance
 import app.conduit.android.data.AttachmentKind
 import app.conduit.android.data.AttachmentTypePolicy
+import app.conduit.android.data.BotMentions
 import app.conduit.android.data.BotWorkCall
 import app.conduit.android.data.BotWorkLink
 import app.conduit.android.data.BotWorkLinks
@@ -111,6 +113,7 @@ import app.conduit.android.data.BotWorkStore
 import app.conduit.android.data.BotWorkStoreState
 import app.conduit.android.data.ChatCronReports
 import app.conduit.android.data.ChatDeviceSettings
+import app.conduit.android.data.ChatGuidance
 import app.conduit.android.data.ChatLongReplies
 import app.conduit.android.data.ChatStepSummary
 import app.conduit.android.data.MarkdownPlainText
@@ -133,6 +136,7 @@ import app.conduit.android.proto.ToolStep
 import app.conduit.android.ui.cards.BoardFollowUps
 import app.conduit.android.ui.cards.CardBoardView
 import app.conduit.android.ui.cards.LiveUpdatedLine
+import app.conduit.android.ui.render.LongText
 import app.conduit.android.ui.theme.AccentButtonStyle
 import app.conduit.android.ui.theme.ConduitAccentButton
 import app.conduit.android.ui.theme.ConduitChatCard
@@ -627,6 +631,9 @@ internal fun ChatWorkingLine(
     }
 }
 
+/** Past this many characters a sent bubble takes the full width without measuring its words. */
+private const val MAX_HUGGED_CHARS = 1_000
+
 /**
  * User bubble content:
  * leading 44.dp gap, 21.dp gradient bubble with 1.dp white@20% rim, optional steered pill,
@@ -657,10 +664,11 @@ private fun UserBubble(
     val context = LocalContext.current
     val view = LocalView.current
     var menuOpen by remember { mutableStateOf(false) }
-    // A mini app request carries a guide for the agent; the bubble (and copy, quote, edit) shows only the user's words.
-    val ownText = remember(message.text) { MiniAppGuidance.strippingAnnotation(message.text) }
+    // A mini app request carries a guide and a tag carries a note for the agent; the bubble (and copy, quote, edit)
+    // shows only the user's words.
+    val ownText = remember(message.text) { shownUserText(message.text) }
     val reply = remember(ownText) { ReplyQuoteEnvelope.parse(ownText) }
-    val displayText = reply?.message?.let(MiniAppGuidance::strippingAnnotation) ?: ownText
+    val displayText = reply?.message?.let(::shownUserText) ?: ownText
     val bubbleShape = RoundedCornerShape(ConduitRadius.UserBubble)
     val isSteer = message.displayKind == "steer"
 
@@ -727,7 +735,8 @@ private fun UserBubble(
                     if (displayText.isNotEmpty()) {
                         MarkdownContent(
                             content = displayText,
-                            modifier = Modifier.width(IntrinsicSize.Max),
+                            // Long text measured as one line is wider than Compose can lay out.
+                            modifier = if (displayText.length > MAX_HUGGED_CHARS) Modifier.fillMaxWidth() else Modifier.width(IntrinsicSize.Max),
                             textColor = ConduitColors.OnUserBubble,
                             usesAccentSurface = true,
                             readPreview = readPreview,
@@ -896,6 +905,7 @@ private fun AssistantMessage(
 ) {
     val context = LocalContext.current
     val readAloud = (context.applicationContext as app.conduit.android.ConduitApp).readAloud
+    val farVoice = LocalFarDashboard.current?.voice
     val device by ChatDeviceSettings.values.collectAsStateWithLifecycle()
     val workState = botWorkStore?.state?.collectAsStateWithLifecycle()?.value
     val view = LocalView.current
@@ -914,7 +924,8 @@ private fun AssistantMessage(
             listDashboardId = listDashboardId,
         )
     }
-    val proseForDisplay = preparedReply.prose
+    // Normalised so the cut and the text after it count the same line breaks.
+    val proseForDisplay = remember(preparedReply) { ChatLongReplies.normalisedLines(preparedReply.prose) }
     val workLinks = preparedReply.links
     val collapses = ChatLongReplies.shouldCollapse(
         proseForDisplay,
@@ -1073,6 +1084,7 @@ private fun AssistantMessage(
                         allowMiniApps = true,
                         allowFileCards = true,
                         miniAppProfile = agentProfileName,
+                        cutOff = proseForDisplay.substring(shownReply.length).removePrefix("\n"),
                     )
                     if (collapses) {
                         TextButton(onClick = { replyExpanded = !replyExpanded }) {
@@ -1203,7 +1215,7 @@ private fun AssistantMessage(
                 readAloud = readAloud.faceOf(message.id),
                 onReadAloud = {
                     if (readAloud.isPaused && readAloud.isActive(message.id)) readAloud.togglePause()
-                    else readAloud.toggle(message.id, message.text)
+                    else readAloud.toggle(message.id, message.text, farVoice)
                 },
                 replySpeed = replySpeed,
                 tapbackOpen = pickerOpen,
@@ -1466,12 +1478,13 @@ private fun ChatStepRow(
                     }
                 }
                 detailInput?.let { input ->
-                    Text(
-                        text = input.lineSequence().take(12).joinToString("\n"),
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 12.sp * device.textSize.scale,
-                        lineHeight = 17.sp * device.textSize.scale,
-                        color = ConduitColors.TextSecondary,
+                    StepText(
+                        text = input,
+                        style = LocalTextStyle.current.merge(
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 12.sp * device.textSize.scale,
+                            lineHeight = 17.sp * device.textSize.scale,
+                        ),
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(10.dp))
@@ -1480,20 +1493,35 @@ private fun ChatStepRow(
                     )
                 }
                 detailOutput?.let { output ->
+                    val isReasoning = step is ChatStepEntry.Reasoning
                     SelectionContainer {
-                        val isReasoning = step is ChatStepEntry.Reasoning
-                        Text(
-                            text = output.lineSequence().take(24).joinToString("\n"),
-                            style = MaterialTheme.typography.bodySmall,
-                            fontFamily = if (isReasoning) device.fontStyle.fontFamily() else FontFamily.Monospace,
-                            fontWeight = if (isReasoning) device.fontStyle.bodyFontWeight() else null,
-                            fontSize = (if (isReasoning) 13.sp else 12.sp) * device.textSize.scale,
-                            lineHeight = (if (isReasoning) 18.sp else 17.sp) * device.textSize.scale,
-                            color = ConduitColors.TextSecondary,
+                        StepText(
+                            text = output,
+                            style = MaterialTheme.typography.bodySmall.merge(
+                                fontFamily = if (isReasoning) device.fontStyle.fontFamily() else FontFamily.Monospace,
+                                fontWeight = if (isReasoning) device.fontStyle.bodyFontWeight() else null,
+                                fontSize = (if (isReasoning) 13.sp else 12.sp) * device.textSize.scale,
+                                lineHeight = (if (isReasoning) 18.sp else 17.sp) * device.textSize.scale,
+                            ),
                         )
                     }
                 }
             }
+        }
+    }
+}
+
+/** A thought, or what a tool was given or answered, a page at a time. */
+@Composable
+private fun StepText(text: String, style: TextStyle, modifier: Modifier = Modifier) {
+    var taps by remember { mutableIntStateOf(0) }
+    // A tool's progress bar ends its lines with a bare \r, and most output with an empty line.
+    val whole = remember(text) { text.trimEnd().lineSequence().joinToString("\n") }
+    val shown = remember(whole, taps) { LongText.shown(whole, taps, LongText.STEP_LINES) }
+    Column(modifier) {
+        Text(shown, style = style, color = ConduitColors.TextSecondary)
+        if (shown.length < whole.length) {
+            ShowMoreRow(remember(whole, taps) { LongText.moreLabel(whole, shown.length) }, ConduitColors.Accent) { taps++ }
         }
     }
 }
@@ -1536,6 +1564,10 @@ private fun toolCategoryVisual(rawName: String): Pair<ImageVector, Color> {
         else -> Icons.Rounded.Build to ConduitColors.TextSecondary
     }
 }
+
+/** The user's own words: the format guide comes last in a sent message, then the note about a tagged bot. */
+private fun shownUserText(text: String): String =
+    BotMentions.strippingAnnotation(ChatGuidance.strippingAnnotation(text))
 
 private fun copyMessageText(context: android.content.Context, text: String, markdown: Boolean = true) {
     val clipboard = context.getSystemService(ClipboardManager::class.java)
@@ -1620,7 +1652,10 @@ private fun SystemMessage(text: String, modifier: Modifier = Modifier) {
     )
 }
 
-/** A finished scheduled report: job name, time and a preview that opens to the full Markdown. */
+/**
+ * A finished scheduled report: job name, time and a preview that opens to the full Markdown. One the
+ * bot acted on has its reply right below, so folded it is a single line (iOS `CronReportCard`).
+ */
 @Composable
 private fun ScheduledReportCard(
     message: ChatMessage,
@@ -1635,48 +1670,104 @@ private fun ScheduledReportCard(
 ) {
     val device by ChatDeviceSettings.values.collectAsStateWithLifecycle()
     var expandedOverride by rememberSaveable(message.id) { mutableStateOf<Boolean?>(null) }
-    val expanded = expandedOverride ?: device.openReportsInFull
+    val empty = report.body.isEmpty()
+    val expanded = !empty && (expandedOverride ?: device.openReportsInFull)
     val expansionState = if (expanded) tr("Expanded") else tr("Collapsed")
+    val time = message.timestamp?.let { formatMessageTime(it) }
+    val selected = remember { SelectedQuote() }
+    val context = LocalContext.current
+    val farVoice = LocalFarDashboard.current?.voice
     @Composable
     fun scaled(style: TextStyle) = style.copy(
         fontFamily = device.fontStyle.fontFamily(),
         fontSize = style.fontSize * device.textSize.scale,
     )
+    val icon = @Composable {
+        Icon(
+            imageVector = Icons.Rounded.Schedule,
+            contentDescription = null,
+            tint = ConduitColors.Scheduled,
+            modifier = Modifier.size(16.dp),
+        )
+    }
+    if (report.acted && !expanded) {
+        ConduitChatCard(modifier = modifier.fillMaxWidth()) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(enabled = !empty, role = SemanticsRole.Button) { expandedOverride = true }
+                    .semantics { if (!empty) stateDescription = expansionState }
+                    .defaultMinSize(minHeight = 48.dp)
+                    .padding(horizontal = 14.dp),
+            ) {
+                val stacked = LocalDensity.current.fontScale >= 1.35f
+                val timeText = @Composable {
+                    if (time != null) {
+                        Text(
+                            text = time,
+                            style = scaled(MaterialTheme.typography.bodySmall),
+                            color = ConduitColors.TextSecondary,
+                            maxLines = 1,
+                        )
+                    }
+                }
+                icon()
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = report.name,
+                        style = scaled(MaterialTheme.typography.titleSmall),
+                        maxLines = if (stacked) 2 else 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (stacked) timeText()
+                }
+                if (!stacked) timeText()
+                if (!empty) {
+                    Icon(
+                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = null,
+                        tint = ConduitColors.TextTertiary,
+                        modifier = Modifier.size(17.dp),
+                    )
+                }
+            }
+        }
+        return
+    }
     ConduitChatCard(modifier = modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 4.dp)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Schedule,
-                    contentDescription = null,
-                    tint = ConduitColors.Scheduled,
-                    modifier = Modifier.size(16.dp),
-                )
+                icon()
                 Text(
                     text = report.name,
                     style = scaled(MaterialTheme.typography.titleSmall),
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            val time = message.timestamp?.let { " · " + formatMessageTime(it) }.orEmpty()
             Text(
-                text = tr("Scheduled job report") + time,
+                text = listOfNotNull(tr("Scheduled job report"), time).joinToString(" · "),
                 style = scaled(MaterialTheme.typography.bodySmall),
                 color = ConduitColors.TextSecondary,
                 modifier = Modifier.padding(bottom = 6.dp),
             )
             if (expanded) {
-                MarkdownContent(
-                    content = report.body,
-                    imageLoader = imageLoader,
-                    resolvePicture = resolvePicture,
-                    pictureBaseUrl = pictureBaseUrl,
-                    onOpenPicture = onOpenPicture,
-                    allowFileCards = true,
-                )
+                QuotableSelection(onQuote, selected) {
+                    MarkdownContent(
+                        content = report.shown,
+                        imageLoader = imageLoader,
+                        resolvePicture = resolvePicture,
+                        pictureBaseUrl = pictureBaseUrl,
+                        onOpenPicture = onOpenPicture,
+                        allowFileCards = true,
+                        inReport = true,
+                    )
+                }
             } else {
                 Text(
                     text = remember(report) { report.preview },
@@ -1686,18 +1777,19 @@ private fun ScheduledReportCard(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            FlowRow(itemVerticalAlignment = Alignment.CenterVertically) {
                 TextButton(
                     onClick = { expandedOverride = !expanded },
                     modifier = Modifier.semantics { stateDescription = expansionState },
                 ) {
                     Text(tr(if (expanded) "Show less" else "Show all"))
                 }
-                TextButton(onClick = { onQuote(report.quote) }) { Text(tr("Quote")) }
+                TextButton(onClick = { if (!selected.quote()) onQuote(report.quote) }) { Text(tr("Quote")) }
+                CopyButton(tr("Copy")) { copyMessageText(context, report.body) }
                 if (player != null) {
                     ReadAloudButton(player.faceOf(message.id)) {
                         if (player.isPaused && player.isActive(message.id)) player.togglePause()
-                        else player.toggle(message.id, report.body)
+                        else player.toggle(message.id, report.body, farVoice)
                     }
                 }
             }

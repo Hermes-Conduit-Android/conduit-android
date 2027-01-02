@@ -277,6 +277,7 @@ class BotWorkApi(
         const val CONDUIT_PROFILE_PARAM = "conduit_profile"
         const val PROFILE_PARAM = "profile"
 
+        // The host keeps 2,000 characters of each and refuses a body over 16 KB.
         private const val ADOPT_GOAL_LIMIT = 2_000
         private const val ADOPT_RESULT_LIMIT = 8_000
 

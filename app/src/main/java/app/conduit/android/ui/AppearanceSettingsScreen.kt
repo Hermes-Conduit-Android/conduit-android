@@ -105,6 +105,15 @@ fun AppearanceSettingsScreen(onBack: () -> Unit, unavailableTabs: Set<V2Tab> = e
         title = tr("Appearance"),
         onBack = onBack,
         listState = listState,
+        anchorItemKeys = mapOf(
+            tr("Accent color") to "accent-preview",
+            tr("Theme") to "theme",
+            tr("Avatar shape") to "avatar-shape",
+            tr("Chats") to "chat-preview",
+            tr("Moving background") to "moving-background",
+            tr("Tabs") to "tabs",
+            tr("App language") to "app-language",
+        ),
     ) {
         // 1. Live Preview & Accent Color
         item(key = "accent-preview") {

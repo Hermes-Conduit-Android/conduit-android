@@ -17,6 +17,7 @@ import app.conduit.android.ConduitApp
 import app.conduit.android.data.AgentWidgetAction
 import app.conduit.android.data.AgentWidgetBinding
 import app.conduit.android.data.AgentWidgetBlock
+import app.conduit.android.data.AgentWidgetGuidance
 import app.conduit.android.data.AgentWidgetLogic
 import app.conduit.android.data.AgentWidgetParse
 import app.conduit.android.data.AgentWidgetRecord
@@ -31,7 +32,9 @@ import app.conduit.android.ui.cards.AgentWidgetBlocks
 import app.conduit.android.ui.theme.AccentButtonStyle
 import app.conduit.android.ui.theme.ConduitAccentButton
 import app.conduit.android.ui.theme.ConduitColors
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * One agent-built widget's page (#365): a preview, a "Tell the agent what to
@@ -50,22 +53,19 @@ fun AgentWidgetScreen(widgetId: String, onBack: () -> Unit) {
     var changeText by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
-    var refreshAsked by remember { mutableStateOf(0L) }
-    var refreshSeqAtAsk by remember { mutableStateOf<Long?>(null) }
+    var refreshAsk by remember { mutableStateOf<RefreshAsk?>(null) }
     // The agent's proposed edit waits here until the user has seen what it would do.
     var proposed by remember { mutableStateOf<AgentWidgetSpec?>(null) }
-    val refreshFinished by AgentWidgetStore.refreshFinished.collectAsState()
-    val refreshSeq = refreshFinished[widgetId]
-    LaunchedEffect(refreshSeq) {
-        val asked = refreshAsked
-        if (asked > 0L && refreshSeq != null && refreshSeq != refreshSeqAtAsk) {
-            refreshAsked = 0L
-            refreshSeqAtAsk = null
+    LaunchedEffect(refreshAsk, current?.nonce) {
+        val ask = refreshAsk ?: return@LaunchedEffect
+        if (current?.nonce == ask.nonce) {
+            withTimeoutOrNull(REFRESH_WAIT_MS) { AgentWidgetStore.refreshFinished.first { it[widgetId] != ask.seq } }
             val latest = AgentWidgetStore.get(context, widgetId)
             val owned = app != null && latest != null &&
                 AgentWidgetLogic.ownsDashboard(latest.dashboardId, app.dashboardRegistry.activeId())
-            status = refreshStatus(asked, latest, owned)
-        }
+            status = refreshStatus(ask.at, latest, owned)
+        } else if (status == tr("Refreshing…")) status = null // The widget was replaced, so its refresh won't run.
+        refreshAsk = null
     }
     if (current == null) {
         InfoPage(tr("Widget"), onBack) {
@@ -73,9 +73,15 @@ fun AgentWidgetScreen(widgetId: String, onBack: () -> Unit) {
         }
         return
     }
-    InfoPage(current.spec.title, onBack) {
+    val notice = if (current.spec.health.isNotEmpty()) healthNotice(context) else null
+    var access by remember(widgetId) { mutableStateOf(false) }
+    if (access && current.spec.health.isNotEmpty() && notice == null) {
+        AgentWidgetHealthDialog(current) { access = false }
+    }
+    val title = current.shown(android.text.format.DateFormat.getTimeFormat(context)).title
+    InfoPage(title, onBack) {
         InfoSection(tr("Preview")) {
-            AgentWidgetBlocks(current.spec, current)
+            AgentWidgetBlocks(current)
             Footnote(tr("This is what the home-screen widget shows. Counters and buttons work on the widget itself."))
         }
         InfoSection(tr("Tell the agent what to change")) {
@@ -110,18 +116,13 @@ fun AgentWidgetScreen(widgetId: String, onBack: () -> Unit) {
                             busy = false
                             return@launch
                         }
-                        val specJson = AgentWidgetParse.toJson(current.spec).toString()
-                        val prompt = "Here is my Conduit home-screen widget spec:\n\n" +
-                            "```json\n$specJson\n```\n\n" +
-                            "Change it: $request\n\n" +
-                            "Reply with the full updated spec in a ```${AgentWidgetSpec.FENCE_LANGUAGE} code block, " +
-                            "keeping the id \"${current.id}\"."
+                        val prompt = AgentWidgetGuidance.editPrompt(current, request)
                         fun owned() = AgentWidgetLogic.ownsDashboard(current.dashboardId, app.dashboardRegistry.activeId())
                         val reply = AgentWidgetPrompt.runFull(
                             app,
                             prompt,
                             current.profile,
-                            tr("Widget") + ": " + current.spec.title,
+                            current.chatTitle,
                             current.dashboardId,
                             stillOwned = ::owned,
                         )
@@ -147,9 +148,10 @@ fun AgentWidgetScreen(widgetId: String, onBack: () -> Unit) {
             // Nothing the agent proposed runs until the user applies it: new
             // prompts and URLs are listed here first, like on the chat card.
             InfoSection(tr("Proposed change")) {
-                AgentWidgetBlocks(next, current.copy(state = AgentWidgetLogic.carryState(current.spec, next, current.state)))
+                AgentWidgetBlocks(current.copy(id = "", spec = next,
+                    state = AgentWidgetLogic.carryState(current.spec, next, current.state)))
                 Footnote(tr("What this widget does:"))
-                for (line in permissions(next)) {
+                for (line in permissions(next, current.spec)) {
                     Text(text = "• $line", color = ConduitColors.TextPrimary)
                 }
                 ConduitAccentButton(
@@ -158,7 +160,8 @@ fun AgentWidgetScreen(widgetId: String, onBack: () -> Unit) {
                         if (AgentWidgetStore.get(context, current.id)?.nonce == current.nonce) {
                             AgentWidgetStore.updateSpec(context, current.id, next)
                             AgentWidgetProvider.refreshRecord(context, current.id)
-                            AgentWidgetJobService.refreshNow(context, current.id)
+                            AgentWidgetJobService.schedulePeriodic(context)
+                            AgentWidgetJobService.refreshNow(context, current.id, nonce = current.nonce)
                             changeText = ""
                             status = tr("Updated.")
                         }
@@ -177,6 +180,10 @@ fun AgentWidgetScreen(widgetId: String, onBack: () -> Unit) {
             for (line in lines) {
                 Text(text = line, color = ConduitColors.TextPrimary)
             }
+            if (notice != null) Footnote(notice)
+            else if (current.spec.health.isNotEmpty()) {
+                ConduitAccentButton(label = tr("Widget health access"), onClick = { access = true })
+            }
             val today = AgentWidgetLogic.today()
             val used = AgentWidgetLogic.callsToday(current.state, today)
             Footnote(trf("%s of %s agent calls used today", used, AgentWidgetLogic.DAILY_CALL_CAP))
@@ -186,12 +193,11 @@ fun AgentWidgetScreen(widgetId: String, onBack: () -> Unit) {
                 label = tr("Refresh now"),
                 style = AccentButtonStyle.TONAL,
                 onClick = {
-                    if (app != null && !AgentWidgetLogic.ownsDashboard(current.dashboardId, app.dashboardRegistry.activeId())) {
+                    if (current.spec.health.isEmpty() && app != null && !AgentWidgetLogic.ownsDashboard(current.dashboardId, app.dashboardRegistry.activeId())) {
                         status = tr("Switch to this widget's dashboard to change it.")
                     } else {
-                        refreshSeqAtAsk = AgentWidgetStore.refreshFinished.value[widgetId]
-                        refreshAsked = System.currentTimeMillis()
-                        AgentWidgetJobService.refreshNow(context, current.id)
+                        refreshAsk = RefreshAsk(System.currentTimeMillis(), AgentWidgetStore.refreshFinished.value[widgetId], current.nonce)
+                        AgentWidgetJobService.refreshNow(context, current.id, manual = true, nonce = current.nonce)
                         status = tr("Refreshing…")
                     }
                 },
@@ -209,16 +215,49 @@ fun AgentWidgetScreen(widgetId: String, onBack: () -> Unit) {
     }
 }
 
+private data class RefreshAsk(val at: Long, val seq: Long?, val nonce: String)
+
+/** A little longer than the slowest refresh, an agent's reply. */
+private const val REFRESH_WAIT_MS = 120_000L
+
 /** What the page says once a requested refresh ends, whether or not it could commit a result. */
 internal fun refreshStatus(asked: Long, latest: AgentWidgetRecord?, owned: Boolean): String? = when {
     latest == null -> null
+    latest.spec.health.isNotEmpty() -> {
+        val health = latest.state.health
+        val totals = when (health?.totals?.values?.count { it.at >= asked } ?: 0) {
+            0 -> tr("Health totals couldn't update.")
+            latest.spec.health.size -> tr("Health totals updated.")
+            else -> tr("Some health totals updated.")
+        }
+        when {
+            !latest.spec.hasBinding -> totals
+            latest.state.updatedAt < asked -> trf("%s The rest of the widget couldn't refresh.", totals)
+            latest.state.error != null -> trf("%s %s", totals, latest.state.error)
+            else -> trf("%s The rest of the widget refreshed.", totals)
+        }
+    }
     latest.state.updatedAt >= asked -> latest.state.error ?: tr("Updated.")
     !owned -> tr("Switch to this widget's dashboard to refresh it.")
     else -> latest.state.error ?: tr("Refresh didn't finish — check the widget.")
 }
 
 /** What the widget may do, in the user's words: one line per binding and action. */
-internal fun permissions(spec: AgentWidgetSpec): List<String> = buildList {
+internal fun permissions(spec: AgentWidgetSpec, previous: AgentWidgetSpec? = null): List<String> = buildList {
+    if (spec.tap != null) add(spec.tap.label)
+    else if (previous?.tap != null) add(tr("Tap opens widget settings"))
+    if (spec.health.isNotEmpty()) add(spec.healthDisclosure())
+    for (name in listOfNotNull(spec.maxAge?.picture, spec.maxAge?.pictureWide).distinct()) {
+        if (name !in spec.pictures) add(trf("Unknown picture \"%s\"", name))
+    }
+    val folders = spec.pictures.values.distinct().groupBy { it.substringBeforeLast('/') + "/" }
+    for ((folder, paths) in folders) {
+        if (paths.size == 1) add(trf("Reads dashboard picture \"%s\"", paths.single()))
+        else add(trf("Reads %s pictures from the dashboard folder \"%s\": %s",
+            paths.size, folder, paths.joinToString { it.substringAfterLast('/') }))
+    }
+    if (spec.chat) add(tr("Opens Bot Chat"))
+    spec.binding?.let { add(bindingLine(it)) }
     for (block in spec.blocks) {
         val binding = when (block) {
             is AgentWidgetBlock.Text -> block.binding
@@ -227,6 +266,11 @@ internal fun permissions(spec: AgentWidgetSpec): List<String> = buildList {
         }
         binding?.let { add(bindingLine(it)) }
         when (block) {
+            is AgentWidgetBlock.Repeat -> block.buttons.forEach {
+                val itemLabel = AgentWidgetLogic.PATH.matches(it.label)
+                val line = actionLine(it.label, it.action, itemLabel)
+                if (!itemLabel || line !in this) add(line)
+            }
             is AgentWidgetBlock.Button -> add(actionLine(block.label, block.action))
             is AgentWidgetBlock.Counter -> add(trf("Counter \"%s\" is kept on this phone", block.label))
             is AgentWidgetBlock.Input -> add(tr("The text box opens this page to ask your agent"))
@@ -240,14 +284,15 @@ private fun bindingLine(binding: AgentWidgetBinding): String = when (binding) {
     is AgentWidgetBinding.Cron -> trf("Reads the cron job \"%s\"", binding.job)
     AgentWidgetBinding.Pulse -> tr("Reads the Pulse feed")
     is AgentWidgetBinding.Url -> tr("Reads ") + binding.url
+    is AgentWidgetBinding.Page -> trf("Reads Live Page \"%s\"", binding.page)
     AgentWidgetBinding.Local -> tr("Keeps its state on this phone")
 }
 
-private fun actionLine(label: String, action: AgentWidgetAction): String = when (action) {
-    is AgentWidgetAction.Prompt -> {
-        val base = trf("Button \"%s\" asks your agent: %s", label, action.prompt.take(120))
-        if (action.confirm != null) base + " " + tr("(asks for a second tap)") else base
-    }
+private fun actionLine(label: String, action: AgentWidgetAction, itemLabel: Boolean = false): String = when (action) {
+    is AgentWidgetAction.Prompt -> trf("Button \"%s\" asks your agent: %s", label, action.prompt.take(120))
+    is AgentWidgetAction.Page -> if (itemLabel) {
+        trf("Item buttons can save to Live Page \"%s\"", action.page)
+    } else trf("Button \"%s\" saves to Live Page \"%s\"", label, action.page)
     AgentWidgetAction.Refresh -> trf("Button \"%s\" refreshes the widget", label)
     is AgentWidgetAction.Open -> trf("Button \"%s\" opens %s", label, action.url)
-}
+} + if (action.confirm != null) " " + tr("(asks for a second tap)") else ""

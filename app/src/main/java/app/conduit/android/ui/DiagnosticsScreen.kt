@@ -171,6 +171,7 @@ fun DiagnosticsScreen(onBack: () -> Unit, connection: ConduitConnection? = null)
         title = tr("Diagnostics & logs"),
         onBack = onBack,
         listState = listState,
+        anchorItemKeys = mapOf(tr("Diagnostics") to "diagnostics-readouts"),
         actions = {
             ConduitControlCapsule {
                 ConduitCapsuleIconButton(

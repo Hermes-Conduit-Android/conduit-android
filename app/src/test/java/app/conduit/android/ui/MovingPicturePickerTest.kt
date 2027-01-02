@@ -50,9 +50,9 @@ class MovingPicturePickerTest {
         assertEquals(listOf(70, 90), picture.frames.map { it.delayMs })
     }
 
-    @Test fun `a long GIF keeps its first three seconds`() {
+    @Test fun `a long GIF keeps its first six seconds`() {
         val picture = animation(pick(gif(1, 1, *Array(20) { GifFrame(listOf(it % 4), delay = 50) })))
-        assertEquals(6, picture.frames.size)
+        assertEquals(12, picture.frames.size)
     }
 
     @Test fun `a frame that can't be decoded is skipped, and one left is not enough`() {
@@ -80,7 +80,8 @@ class MovingPicturePickerTest {
         val gif = gif(1, 1, GifFrame(listOf(0)), GifFrame(listOf(1)))
         assertEquals(PickedPicture.TooLarge, pick(gif, limit = gif.size - 1))
         val frame = ApngFrame(solid(Color.RED, 1))
-        assertEquals(PickedPicture.TooLarge, pick(apng(3_000, frame, frame)))
+        assertEquals(PickedPicture.TooLarge, pick(apng(4_097, frame, frame)))
+        assertEquals(2, animation(pick(apng(4_096, frame, frame))).frames.size)
     }
 
     @Test fun `a video becomes a square picture at ten frames a second`() {

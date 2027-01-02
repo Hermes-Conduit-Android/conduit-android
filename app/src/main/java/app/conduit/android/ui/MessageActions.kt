@@ -264,16 +264,6 @@ fun MessageActionsRow(
     /** Whether the inline tapback strip is currently expanded above this footer. */
     tapbackOpen: Boolean = false,
 ) {
-    val view = LocalView.current
-    var copyPulse by remember { mutableIntStateOf(0) }
-    val copied = copyPulse > 0
-    LaunchedEffect(copyPulse) {
-        if (copyPulse > 0) {
-            delay(1_400L)
-            copyPulse = 0
-        }
-    }
-
     val sent = role == Role.User
     Row(
         modifier = modifier
@@ -299,18 +289,7 @@ fun MessageActionsRow(
                 style = MaterialTheme.typography.labelSmall.tabularNumbers(),
                 color = ConduitColors.TextTertiary,
             )
-            SmallActionButton(
-                contentDescription = tr("Copy"),
-                icon = if (copied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
-                tint = if (copied) ConduitColors.Success else ConduitColors.TextTertiary,
-                onClick = {
-                    Haptics.success(view)
-                    onCopy()
-                    copyPulse++
-                },
-                box = 32.dp,
-                glyph = 16.dp,
-            )
+            CopyButton(tr("Copy"), onCopy)
             MessageMoreMenu(
                 role = role,
                 box = 32.dp,
@@ -360,18 +339,7 @@ fun MessageActionsRow(
             box = 32.dp,
             glyph = 16.dp,
         )
-        SmallActionButton(
-            contentDescription = tr("Copy response"),
-            icon = if (copied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
-            tint = if (copied) ConduitColors.Success else ConduitColors.TextTertiary,
-            onClick = {
-                Haptics.success(view)
-                onCopy()
-                copyPulse++
-            },
-            box = 32.dp,
-            glyph = 16.dp,
-        )
+        CopyButton(tr("Copy response"), onCopy)
         ReadAloudButton(readAloud, onReadAloud)
         MessageMoreMenu(
             role = role,
@@ -386,6 +354,30 @@ fun MessageActionsRow(
             glyph = 16.dp,
         )
     }
+}
+
+/** Copies on a tap and shows a green check for a moment. */
+@Composable
+internal fun CopyButton(contentDescription: String, onCopy: () -> Unit) {
+    val view = LocalView.current
+    var copyPulse by remember { mutableIntStateOf(0) }
+    val copied = copyPulse > 0
+    LaunchedEffect(copyPulse) {
+        if (copyPulse > 0) {
+            delay(1_400L)
+            copyPulse = 0
+        }
+    }
+    SmallActionButton(
+        contentDescription = contentDescription,
+        icon = if (copied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
+        tint = if (copied) ConduitColors.Success else ConduitColors.TextTertiary,
+        onClick = {
+            Haptics.success(view)
+            onCopy()
+            copyPulse++
+        },
+    )
 }
 
 /** What the Read Aloud button shows. */
@@ -432,7 +424,7 @@ internal fun ReadAloudButton(face: ReadAloudFace, onClick: () -> Unit) {
 }
 
 @Composable
-private fun SmallActionButton(
+internal fun SmallActionButton(
     contentDescription: String,
     icon: ImageVector,
     onClick: () -> Unit,

@@ -143,3 +143,27 @@ object ThingLookupBus {
 
     fun consume() { _pending.value = null }
 }
+
+/**
+ * One tap on a Live Page's home-screen shortcut. Each tap is its own request, so tapping the
+ * same icon again while its page is still open reads the newest version anew.
+ */
+class PageLinkRequest(val link: PageLink)
+
+/** A Live Page's home-screen shortcut tap (`conduit://page/…`), until AppNav opens or drops it. */
+object PageLinkBus {
+    private val _pending = MutableStateFlow<PageLinkRequest?>(null)
+    val pending: StateFlow<PageLinkRequest?> = _pending.asStateFlow()
+
+    fun set(link: PageLink) { _pending.value = PageLinkRequest(link) }
+
+    /** Ends [request], leaving a newer tap waiting. */
+    fun consume(request: PageLinkRequest? = pending.value) { _pending.compareAndSet(request, null) }
+
+    /** Drops a page shortcut tapped while signed out, so a later sign-in doesn't open it. */
+    fun dropSignedOut(): Boolean {
+        val held = pending.value != null
+        _pending.value = null
+        return held
+    }
+}
