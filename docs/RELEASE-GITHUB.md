@@ -62,6 +62,27 @@ no longer need a README film-link bump or a manual film upload for README
 purposes. Attaching `docs/media/conduit-launch.mp4` (the in-repo file) as
 a release asset may still be done per-release for direct download.
 
+## Nightly builds
+
+`.github/workflows/nightly.yml` builds a signed pre-release APK + AAB every
+day at 02:17 Taipei time (18:17 UTC) from `master`. Run it by hand with
+**Actions → Nightly → Run workflow** on `master`.
+
+It skips the run (leaving a notice in the log) when a `v*` tag already points
+at `HEAD`, when the newest CI push run for `HEAD` is not a completed success,
+or when the tag for that night's version already exists.
+
+Versions come from the default `versionName` in `app/build.gradle.kts`: a
+pre-release default `X.Y.Z-pre` becomes `X.Y.Z-pre.YYYYMMDD` (for example
+`0.3.3-rc1.20270103`), while a stable default `X.Y.Z` becomes
+`X.Y.(Z+1)-nightly.YYYYMMDD` (for example `0.3.3` → `0.3.4-nightly.20270103`)
+so a nightly always sorts above the stable it follows. Files are named
+`conduit-android-v<version>.apk` / `.aab`, and the build uses the same
+`versionCode` as the last bump in `app/build.gradle.kts`. Only the newest 7
+nightly releases are kept; older ones are deleted with their tags.
+
+To turn nightlies off, disable the Nightly workflow in the Actions tab.
+
 ## Verifying downloads
 
 Every GitHub release attaches `checksums-sha256.txt` with the SHA-256

@@ -1,0 +1,125 @@
+name: Nightly
+
+# Nightly pre-release builds from master. Reuses release.yml for the signed
+# build and publish so nightlies go through the same steps as tagged releases.
+
+on:
+  schedule:
+    # 18:17 UTC is 02:17 in Taipei (UTC+8).
+    - cron: "17 18 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: nightly-${{ github.repository }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    if: github.repository == 'Hermes-Conduit-Android/conduit-android' && github.ref == 'refs/heads/master'
+    outputs:
+      build: ${{ steps.plan.outputs.build }}
+      version: ${{ steps.plan.outputs.version }}
+    steps:
+      # Full history and tags: check for a tag already on HEAD and for an
+      # existing nightly tag.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Decide nightly version
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION_NAME=$(sed -n 's/^[[:space:]]*versionName = .*"\([^"]*\)"[[:space:]]*$/\1/p' app/build.gradle.kts | head -1)
+          if ! [[ "$VERSION_NAME" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Cannot parse the default versionName from app/build.gradle.kts (found '$VERSION_NAME')."
+            exit 1
+          fi
+          MAJOR="${BASH_REMATCH[1]}"
+          MINOR="${BASH_REMATCH[2]}"
+          PATCH="${BASH_REMATCH[3]}"
+          PRE="${BASH_REMATCH[4]}"
+          DATE="$(date -u +%Y%m%d)"
+          if [ -n "$PRE" ]; then
+            VERSION="${VERSION_NAME}.${DATE}"
+          else
+            # A prerelease of the same number sorts below the stable release,
+            # so a stable default bumps the patch instead.
+            VERSION="${MAJOR}.${MINOR}.$((10#$PATCH + 1))-nightly.${DATE}"
+          fi
+          echo "Nightly version: $VERSION"
+
+          BUILD=true
+          skip() {
+            echo "::notice::$1"
+            BUILD=false
+          }
+
+          HEAD_TAGS=$(git tag --points-at HEAD --list 'v*')
+          if [ -n "$HEAD_TAGS" ]; then
+            skip "Skipping nightly build: a v* tag already points at HEAD ($(echo "$HEAD_TAGS" | tr '\n' ' '))."
+          fi
+
+          if [ "$BUILD" = true ]; then
+            CI_STATE=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?event=push&head_sha=$GITHUB_SHA&per_page=100" \
+              --jq '.workflow_runs | sort_by(.created_at) | reverse | .[0] // empty | "\(.status) \(.conclusion // "none")"')
+            CI_STATUS="${CI_STATE%% *}"
+            CI_CONCLUSION="${CI_STATE#* }"
+            if [ "$CI_STATUS" != "completed" ] || [ "$CI_CONCLUSION" != "success" ]; then
+              skip "Skipping nightly build: the newest CI push run for $GITHUB_SHA is not completed with success (status '${CI_STATUS:-none}', conclusion '${CI_CONCLUSION:-none}')."
+            fi
+          fi
+
+          if [ "$BUILD" = true ] && git rev-parse -q --verify "refs/tags/v$VERSION" >/dev/null; then
+            skip "Skipping nightly build: tag v$VERSION already exists."
+          fi
+
+          {
+            echo "build=$BUILD"
+            echo "version=$VERSION"
+          } >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
+    uses: ./.github/workflows/release.yml
+    with:
+      version: ${{ needs.plan.outputs.version }}
+    secrets: inherit
+    permissions:
+      contents: write
+
+  prune:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Delete old nightly releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            | jq -s 'add // []' > "$RUNNER_TEMP/releases.json"
+          KEEP=7
+          # Strict filter: only prerelease (and non-draft) releases whose tag is
+          # a nightly date stamp vX.Y.Z-<name>.<YYYYMMDD>. Plain rc and stable
+          # tags never match.
+          mapfile -t NIGHTLIES < <(jq -r '
+            map(select(.draft == false and .prerelease == true))
+            | map(select(.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+-[0-9A-Za-z.]+\\.[0-9]{8}$")))
+            | sort_by(.published_at) | reverse | .[].tag_name
+          ' "$RUNNER_TEMP/releases.json")
+          echo "Found ${#NIGHTLIES[@]} nightly release(s); keeping the newest $KEEP."
+          for ((i = KEEP; i < ${#NIGHTLIES[@]}; i++)); do
+            tag="${NIGHTLIES[$i]}"
+            echo "Deleting old nightly release $tag"
+            gh release delete "$tag" --yes --cleanup-tag
+          done

@@ -23,7 +23,7 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = 30
-        versionName = "0.3.3-rc1"
+        versionName = providers.gradleProperty("conduitVersionName").orNull ?: "0.3.3-rc1"
     }
 
     // Release signing for Google Play: read from keystore.properties, which is
