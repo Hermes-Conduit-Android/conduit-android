@@ -37,7 +37,12 @@ class KeptPcmPlayerTest {
         var flushes = 0
         var released = false
         @Volatile var broken = false
-        override val playbackHeadPosition: Long get() = synchronized(this) { head }
+        var playOutOnLook = false
+        override val playbackHeadPosition: Long get() = synchronized(this) {
+            val seen = head
+            if (playOutOnLook && playing) while (playOne() != null) {}
+            seen
+        }
         override fun setStartThresholdInFrames(frames: Int) {}
         override fun setSpeed(rate: Float) { lastSpeed = rate }
         override fun setOnFirstFramePlayed(onPlayed: () -> Unit) {}
@@ -298,6 +303,16 @@ class KeptPcmPlayerTest {
         // It plays all of it while the player waits for its next look.
         waitUntil("supplied") { player.progress!!.positionMs == 0L && org.robolectric.util.ReflectionHelpers.getField<Long>(player, "written") == 20L }
         player.resume(); track.listen(10); end.ends()
+        assertEquals(1, starts.get())
+    }
+
+    @Test fun `a clip that plays out within one look still tells that it started`() {
+        val track = FakeTrack()
+        val player = player(track)
+        player.pause(); player.arrive(0..9); val end = player.finish()
+        waitUntil("supplied") { player.progress!!.positionMs == 0L && org.robolectric.util.ReflectionHelpers.getField<Long>(player, "written") == 20L }
+        track.playOutOnLook = true
+        player.resume(); end.ends()
         assertEquals(1, starts.get())
     }
 

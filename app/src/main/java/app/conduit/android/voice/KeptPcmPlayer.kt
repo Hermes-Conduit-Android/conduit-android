@@ -323,8 +323,8 @@ internal class KeptPcmPlayer(
             if (head != lastHead || paused || (written == arrived && !whole)) { lastHead = head; movedAt = now() }
             else if (now() - movedAt > stallMs) { fail(); return false }
             if (written == arrived) {
-                // The next step ends it, once the first sound has been told.
-                if (!paused && whole && heard() >= written) over = true
+                // The next step ends it, once the first sound has been told; the track may have played it all since the first look.
+                if (!paused && whole && heard() >= written) { if (!started) started = noteStarted(); over = true }
                 else if (!whole || filledUp || head > 0L) await(if (whole) 10 else 50) else fillUp(track)
                 null
             } else written
