@@ -516,15 +516,17 @@ phone (`ConduitApp`).
   (Gemini native; `QwenLiveAdapter` for DashScope; `GrokLiveAdapter` for the host-relayed xAI socket). `DirectLiveSession` is the small
   controller seam shared by `GeminiLiveSession` and Qwen's `QwenLiveSession`.
 - **Qwen Live WebRTC** (`voice/live/QwenLiveSession.kt`, `voice/live/QwenLiveWebRtc.kt`): `QwenLiveSession` prefers WebRTC and
-  reuses the GPT-Live WebRTC plumbing (`WebRtcRuntime`, `GptLiveAudioRoute`, `PeerConnectionFactory`, `JavaAudioDeviceModule`).
-  `WebRtcQwenLivePeer` negotiates one sendrecv audio transceiver (Opus preferred, 16 kHz `maxplaybackrate`) and the `oai-events`
-  DataChannel (also accepting server-created channels), without a microphone track; `QwenLiveSession` sends `session.update` after
-  `session.created`, attaches the mic track only after `session.updated`, and sends the Gemini-shaped frames through `QwenLiveAdapter`
+  uses the shared WebRTC peer core (`WebRtcAudioPeer` in `voice/live/GptLivePeer.kt`, also backing `WebRtcGptLivePeer`)
+  with `WebRtcRuntime`, `GptLiveAudioRoute`, `PeerConnectionFactory` and `JavaAudioDeviceModule`.
+  `WebRtcQwenLivePeer` negotiates one sendrecv audio transceiver (Opus only, 16 kHz `maxplaybackrate`, `usedtx=1`,
+  32 kbps uplink cap checked after the answer) and the `oai-events` DataChannel (also accepting server-created
+  channels), without a microphone track; `QwenLiveSession` sends `session.update` after `session.created`, attaches the mic track only after `session.updated`, and sends the Gemini-shaped frames through `QwenLiveAdapter`
   (which ignores PCM/audio/image events on WebRTC). The host SDP proxy is `POST /api/plugins/conduit_push/qwen-live/webrtc` with JSON
   `{ "sdp": "<offer>" }` and `{ "ok": true, "sdp": "<answer>" }` (`GeminiLiveTokenClient.webrtcAnswer`). Any failure or missing route
   logs a safe reason and falls back to the existing `GeminiLiveSession` Qwen WebSocket; Manual turn detection
   (`turn_detection: null`, from the host status's `turn_detection` or the controller flag) skips WebRTC entirely. WebRTC audio/pcm
-  levels replace the controller's `LiveMicrophone`/`LiveSpeaker` while `DirectLiveSession.usesWebRtcAudio` is true. No SDP body, audio,
+  levels replace the controller's `LiveMicrophone`/`LiveSpeaker` while `DirectLiveSession.usesWebRtcAudio` is true, and
+  **Interrupt** stays disabled there like GPT-Live (no cancel event; speech barges in through server VAD). No SDP body, audio,
   token or transcript is logged; `LiveVoiceLog` records only redacted step categories in `DiagLog`.
 - **GPT-Live** (`voice/live/GptLive*.kt`): WebRTC straight to OpenAI. `GptLiveClient` sends the phone's SDP offer to the host plugin
   (`/api/plugins/conduit_push/gpt-live/session`), which holds the ChatGPT sign-in or API key and returns the answer; an answer that

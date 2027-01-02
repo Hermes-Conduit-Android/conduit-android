@@ -1,7 +1,6 @@
 package app.conduit.android.voice.live
 
 import app.conduit.android.data.tr
-import app.conduit.android.data.trf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -56,7 +55,7 @@ class QwenLiveSession(
     private var reconnectWatchdog: Job? = null
     private var readySignal: CompletableDeferred<Boolean>? = null
     private var peerGeneration = 0
-    private var attempts = 0
+    private var reconnects = 0
     private var stopped = false
     private var microphoneEnabled = true
     private var speakerEnabled = true
@@ -72,28 +71,37 @@ class QwenLiveSession(
         connect()
     }
 
-    private fun connect() {
+    private fun connect(delayMs: Long = 0) {
         if (stopped) return
         connectJob?.cancel()
         connectJob = scope.launch {
-            if (!webRtcDisabled) {
-                val connected = try {
-                    tryWebRtc()
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    if (!stopped) LiveVoiceLog.event("qwen", "webrtc unavailable: ${e.javaClass.simpleName}")
-                    false
-                }
-                if (stopped) return@launch
-                if (connected) return@launch
-                webRtcDisabled = true
-                LiveVoiceLog.event("qwen", "fallback=websocket")
-            } else if (attempts == 0) {
+            if (delayMs > 0) delay(delayMs)
+            if (stopped) return@launch
+            if (!tryWebRtcOrFallback()) openWebSocket()
+        }
+    }
+
+    /** Tries WebRTC while it is enabled; returns false when the caller should open the WebSocket instead. */
+    private suspend fun tryWebRtcOrFallback(): Boolean {
+        if (webRtcDisabled) {
+            if (reconnects == 0) {
                 LiveVoiceLog.event("qwen", if (manualTurnDetection) "transport=websocket manual" else "transport=websocket")
             }
-            openWebSocket()
+            return false
         }
+        val connected = try {
+            tryWebRtc()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!stopped) LiveVoiceLog.event("qwen", "webrtc unavailable: ${e.javaClass.simpleName}")
+            false
+        }
+        if (stopped) return false
+        if (connected) return true
+        webRtcDisabled = true
+        LiveVoiceLog.event("qwen", "fallback=websocket")
+        return false
     }
 
     private suspend fun tryWebRtc(): Boolean {
@@ -117,8 +125,10 @@ class QwenLiveSession(
         val next = try {
             createPeer(peerListener(generation))
         } catch (e: CancellationException) {
+            if (readySignal === signal) readySignal = null
             throw e
         } catch (e: Exception) {
+            if (readySignal === signal) readySignal = null
             LiveVoiceLog.event("qwen", "webrtc unavailable: ${e.javaClass.simpleName}")
             return false
         }
@@ -196,7 +206,7 @@ class QwenLiveSession(
             when (event) {
                 GeminiLiveProtocol.ServerEvent.SetupComplete -> if (!webRtcReady) {
                     webRtcReady = true
-                    attempts = 0
+                    reconnects = 0
                     LiveVoiceLog.event("qwen", "webrtc ready")
                     activePeer.attachMicrophone()
                     listener.onReady()
@@ -272,31 +282,8 @@ class QwenLiveSession(
     }
 
     private fun scheduleReconnect() {
-        attempts += 1
-        if (attempts > MAX_RECONNECTS) {
-            fail(trf("The connection to %s was lost.", DirectLiveProvider.Qwen.displayName))
-            return
-        }
-        val waitMs = RECONNECT_DELAY_MS * attempts
-        connectJob?.cancel()
-        connectJob = scope.launch {
-            delay(waitMs)
-            if (stopped) return@launch
-            if (!webRtcDisabled) {
-                val connected = try {
-                    tryWebRtc()
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    false
-                }
-                if (stopped) return@launch
-                if (connected) return@launch
-                webRtcDisabled = true
-                LiveVoiceLog.event("qwen", "fallback=websocket")
-            }
-            openWebSocket()
-        }
+        reconnects += 1
+        connect(RECONNECT_DELAY_MS * reconnects)
     }
 
     private fun openWebSocket() {
@@ -390,18 +377,9 @@ class QwenLiveSession(
         oldSocket?.stop()
     }
 
-    private fun fail(message: String) {
-        if (stopped) return
-        LiveVoiceLog.event("qwen", "call failed")
-        readySignal?.let { if (!it.isCompleted) it.complete(false) }
-        listener.onFailed(message)
-        stop()
-    }
-
     companion object {
         const val WEBRTC_READY_TIMEOUT_MS = 20_000L
         const val RECONNECT_GRACE_MS = 4_000L
-        const val MAX_RECONNECTS = 3
         const val RECONNECT_DELAY_MS = 800L
         private val json = Json { ignoreUnknownKeys = true }
     }

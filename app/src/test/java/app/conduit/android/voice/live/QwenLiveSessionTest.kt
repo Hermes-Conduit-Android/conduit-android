@@ -90,6 +90,9 @@ class QwenLiveSessionTest {
         fun created() = listener.onMessage("""{"type":"session.created"}""")
         fun updated() = listener.onMessage("""{"type":"session.updated"}""")
         fun brokenChannel() = listener.onDisconnected()
+        fun error() = listener.onMessage("""{"type":"error"}""")
+        fun interrupted(value: Boolean) = listener.onInterrupted(value)
+        fun microphoneFailed() = listener.onMicrophoneFailed()
     }
 
     private class FakeDirectSession : DirectLiveSession {
@@ -260,5 +263,67 @@ class QwenLiveSessionTest {
         advanceTimeBy(QwenLiveSession.WEBRTC_READY_TIMEOUT_MS + 1)
         assertTrue(peer.closed)
         assertTrue(webSocket?.started == true)
+    }
+
+    @Test fun aPeerThatCannotBeCreatedFallsBackToWebSocket() = withSession(
+        makePeer = { throw IllegalStateException("boom") },
+    ) {
+        assertTrue(peers.isEmpty())
+        assertTrue(webSocket?.started == true)
+        assertFalse(session.usesWebRtcAudio)
+        val log = DiagLog.entries.value.joinToString("\n") { it.message }
+        assertTrue(log.contains("webrtc unavailable: IllegalStateException"))
+        assertTrue(log.contains("fallback=websocket"))
+    }
+
+    @Test fun aBrokenWebRtcEventChannelAfterReadyFallsBackToWebSocket() = withSession {
+        val peer = peers.single()
+        peer.created()
+        peer.updated()
+        assertEquals(1, listener.ready)
+
+        peer.error()
+        assertTrue(peer.closed)
+        assertEquals(1, listener.reconnecting)
+        assertFalse(session.usesWebRtcAudio)
+        advanceTimeBy(QwenLiveSession.RECONNECT_DELAY_MS + 1)
+        assertEquals(1, peers.size)
+        assertTrue(webSocket?.started == true)
+        assertTrue(listener.failures.isEmpty())
+        val log = DiagLog.entries.value.joinToString("\n") { it.message }
+        assertTrue(log.contains("webrtc wire failure: providerfailure"))
+    }
+
+    @Test fun anInterruptedConnectionDropsAfterTheGraceAndRecoveryCancelsIt() = withSession {
+        val peer = peers.single()
+        peer.created()
+        peer.updated()
+
+        peer.interrupted(true)
+        advanceTimeBy(QwenLiveSession.RECONNECT_GRACE_MS - 1)
+        assertFalse(peer.closed)
+        peer.interrupted(false)
+        advanceTimeBy(10)
+        assertFalse(peer.closed)
+        assertTrue(session.isOpen)
+
+        peer.interrupted(true)
+        advanceTimeBy(QwenLiveSession.RECONNECT_GRACE_MS + 1)
+        assertTrue(peer.closed)
+        assertEquals(1, listener.reconnecting)
+        advanceTimeBy(QwenLiveSession.RECONNECT_DELAY_MS + 1)
+        assertEquals(2, peers.size)
+    }
+
+    @Test fun aMicrophoneFailureStopsTheCallAndTellsTheUser() = withSession {
+        val peer = peers.single()
+        peer.created()
+        peer.updated()
+        peer.microphoneFailed()
+        assertTrue(peer.closed)
+        assertFalse(session.isOpen)
+        assertEquals(listOf("The microphone is not available right now."), listener.failures)
+        val log = DiagLog.entries.value.joinToString("\n") { it.message }
+        assertTrue(log.contains("microphone failed"))
     }
 }

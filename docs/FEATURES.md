@@ -2255,7 +2255,9 @@ chat uses the same choice):
   `session.updated`. Any WebRTC failure or an older host without that route
   falls back to the WebSocket session; Manual turn detection
   (`turn_detection: null`) also stays on WebSocket because WebRTC supports
-  only server-side VAD. Over WebRTC a call photo goes only to Hermes, since
+  only server-side VAD. Over WebRTC the **Interrupt** button stays disabled
+  (as on GPT-Live) since interrupting relies on speaking through the
+  server VAD, and a call photo goes only to Hermes, since
   Qwen's WebRTC path has no image buffer; the WebSocket fallback still sends
   Qwen the small copy as before.
 - **GPT-Live.** A real-time conversation with OpenAI's GPT-Live over WebRTC,

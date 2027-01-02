@@ -79,7 +79,9 @@ class GeminiLiveConversationController(
     override var isConnecting by mutableStateOf(false)
         private set
 
-    override val interruptAvailable: Boolean get() = state == VoiceState.Speaking && !isOutputMuted
+    /** WebRTC audio plays on the peer's track and has no cancel event here, so Interrupt stays off as on GPT-Live. */
+    override val interruptAvailable: Boolean
+        get() = state == VoiceState.Speaking && !isOutputMuted && session?.usesWebRtcAudio != true
 
     /** The model's voice level from the speaker's own PCM, or from the WebRTC playback meter. */
     override val outputLevel: Float
@@ -404,6 +406,8 @@ class GeminiLiveConversationController(
 
     /** Talks over the model: its speech stops and the call listens. */
     override fun interrupt() {
+        // WebRTC plays the model's voice on its own track; without a cancel event there is nothing to stop here.
+        if (session?.usesWebRtcAudio == true) return
         speaker.flush()
         modelDone = true
         if (state == VoiceState.Speaking) state = VoiceState.Listening

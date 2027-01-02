@@ -9,11 +9,16 @@ import app.conduit.android.voice.VoicePrefs
 import app.conduit.android.voice.VoiceState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.OkHttpClient
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -25,12 +30,14 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.util.concurrent.CopyOnWriteArrayList
 
 /** A Qwen Live call running over WebRTC with a fake peer, through the shared live controller. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
 class QwenLiveCallTest {
     private class Host : DashboardRequest {
+        var manual = false
         override suspend fun request(
             method: String,
             path: String,
@@ -38,7 +45,13 @@ class QwenLiveCallTest {
             query: List<Pair<String, String>>,
             body: JsonObject?,
         ): JsonObject = when {
-            path.endsWith("/status") -> obj("""{"ok":true,"available":true,"model":"qwen3.8-omni-flash-realtime"}""")
+            path.endsWith("/status") -> obj(
+                if (manual) {
+                    """{"ok":true,"available":true,"model":"qwen3.8-omni-flash-realtime","turn_detection":"manual"}"""
+                } else {
+                    """{"ok":true,"available":true,"model":"qwen3.8-omni-flash-realtime"}"""
+                },
+            )
             path.endsWith("/token") -> obj(
                 """{"ok":true,"provider":"qwen","model":"qwen3.8-omni-flash-realtime","token":"st-x","websocket_url":"wss://w.ap-southeast-1.maas.aliyuncs.com/api-ws/v1/realtime","voice":"Serena"}""",
             )
@@ -96,10 +109,14 @@ class QwenLiveCallTest {
         controller.release()
     }
 
-    private fun waitFor(what: String, met: () -> Boolean) {
+    private fun waitFor(
+        what: String,
+        state: () -> VoiceState = { controller.state },
+        met: () -> Boolean,
+    ) {
         val end = System.nanoTime() + 10_000_000_000L
         while (!met()) {
-            assertTrue("timed out waiting for $what; state=${controller.state}", System.nanoTime() < end)
+            assertTrue("timed out waiting for $what; state=${state()}", System.nanoTime() < end)
             shadowOf(Looper.getMainLooper()).idle()
             Thread.sleep(5)
         }
@@ -125,6 +142,10 @@ class QwenLiveCallTest {
         peer.listener.onMessage("""{"type":"response.audio_transcript.delta","delta":"Hi there"}""")
         waitFor("the reply") { controller.lastReply == "Hi there" }
         assertEquals(VoiceState.Speaking, controller.state)
+        // WebRTC audio plays on the peer's track, so Interrupt is disabled and leaves the state alone.
+        assertFalse(controller.interruptAvailable)
+        controller.interrupt()
+        assertEquals(VoiceState.Speaking, controller.state)
         peer.listener.onMessage("""{"type":"response.done","response":{"status":"completed"}}""")
         waitFor("the turn end") { controller.state == VoiceState.Listening }
 
@@ -147,5 +168,60 @@ class QwenLiveCallTest {
                 }
             },
         )
+    }
+
+    @Test fun controllerManualTurnDetectionStaysOnWebSocket() {
+        host.manual = true
+        var peersMade = 0
+        val server = MockWebServer()
+        val frames = CopyOnWriteArrayList<JsonObject>()
+        server.enqueue(
+            MockResponse().withWebSocketUpgrade(
+                object : WebSocketListener() {
+                    override fun onMessage(webSocket: WebSocket, text: String) {
+                        val frame = Json.parseToJsonElement(text).jsonObject
+                        frames += frame
+                        if (frame["type"]?.jsonPrimitive?.content == "session.update") {
+                            webSocket.send("""{"type":"session.updated","session":{}}""")
+                        }
+                    }
+
+                    override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                        webSocket.close(code, null)
+                    }
+                },
+            ),
+        )
+        val manualController = GeminiLiveConversationController(
+            prefs = VoicePrefs(RuntimeEnvironment.getApplication()),
+            tokens = GeminiLiveTokenClient(host, DirectLiveProvider.Qwen) { "default" },
+            chat = object : VoiceChatPort {
+                override val updates = chatUpdates
+                override fun send(text: String) = Unit
+                override fun stop() = Unit
+            },
+            hasConsent = { true },
+            http = OkHttpClient.Builder().addInterceptor { chain ->
+                chain.proceed(chain.request().newBuilder().url(server.url("/ws")).build())
+            }.build(),
+            provider = DirectLiveProvider.Qwen,
+            makeQwenPeer = { listener ->
+                peersMade++
+                FakePeer(listener)
+            },
+        )
+        try {
+            manualController.start()
+            waitFor("the manual WebSocket call", state = { manualController.state }) {
+                manualController.isActive && !manualController.isConnecting
+            }
+            assertEquals(0, peersMade)
+            val update = frames.single { it["type"]?.jsonPrimitive?.content == "session.update" }
+            assertEquals(JsonNull, update["session"]!!.jsonObject["turn_detection"])
+            assertTrue(server.requestCount >= 1)
+        } finally {
+            manualController.release()
+            server.shutdown()
+        }
     }
 }
