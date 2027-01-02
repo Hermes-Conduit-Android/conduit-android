@@ -15,6 +15,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.core.content.FileProvider
 import app.conduit.android.data.ChatTrace
 import app.conduit.android.data.DeviceReports
 import app.conduit.android.data.DiagLog
@@ -60,6 +61,9 @@ class DiagnosticsScreenUiTest {
     @Before fun setUp() {
         clear()
         ChatTrace.shared.folder = Files.createTempDirectory("traces").toFile()
+        // FileProvider remembers its folders for the process, but each Robolectric test has its own cache folder.
+        val roots = FileProvider::class.java.getDeclaredField("sCache").apply { isAccessible = true }
+        (roots.get(null) as MutableMap<*, *>).clear()
     }
 
     @After fun clear() {
