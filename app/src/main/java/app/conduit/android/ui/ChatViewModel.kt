@@ -237,6 +237,9 @@ class ChatViewModel(
         get() = resumeResult.value == true
         set(value) { resumeResult.value = value }
 
+    /** Whether this chat's resume is confirmed on the current socket (or was handed over already open). */
+    @Volatile private var resumeConfirmed = source == null
+
     /** Prevents duplicate submissions while awaiting `inbox.list` on a running scheduled-job session. */
     private var runningInboxCheckJob: Job? = null
 
@@ -516,7 +519,7 @@ class ChatViewModel(
 
     /** True when the chat has opened successfully, the socket is open, and a session id is ready for uploads. */
     internal fun canSendAttachmentsNow(): Boolean =
-        hasResumed && !mustHold && (ids.live != null || ids.stored.isNotBlank())
+        hasResumed && resumeConfirmed && !mustHold && (ids.live != null || ids.stored.isNotBlank())
 
     /** The profile the dashboard runs as; [activeProfile] is the chat's own when it has one. */
     val profile: String get() = connection.savedCredentials()?.profile.orEmpty().ifBlank { "default" }
@@ -703,7 +706,6 @@ class ChatViewModel(
 
     private suspend fun load(src: ChatSource) {
         var opened = false
-        val wasOpening = opening
         // A notification tap's inline approval, taken once for the chat its
         // route opened (#145); null for every ordinary open.
         var waitingOpen: WaitingChatOpen? = null
@@ -737,6 +739,7 @@ class ChatViewModel(
                             silenceFilter.reset()
                             applyResolvedIds(resumed.ids)
                             hasResumed = true
+                            resumeConfirmed = true
                             _folder.value = resumed.cwd
                             seedContext(resumed)
                             val merged = mergeStoredNotes(sanitizeSilenceMarkers(resumed.messages))
@@ -772,6 +775,7 @@ class ChatViewModel(
                         applyResolvedIds(newIds)
                         applyPendingSessionModel()
                         hasResumed = true
+                        resumeConfirmed = true
                         _folder.value = src.cwd?.trim()?.takeIf { it.isNotEmpty() }
                         _contextMeter.value = ContextMeter()
                         markDiagRunning(false)
@@ -799,15 +803,7 @@ class ChatViewModel(
             _loading.value = false
             openedChat.complete(opened)
         }
-        if (opened && wasOpening) {
-            val typed = HeldSends.all(heldKey)
-                .takeWhile { it.status == OutboxStatus.Pending && !it.possiblySent }
-                .filterNot { it.id in heldBeforeOpen }
-            if (typed.isNotEmpty()) {
-                applyImmediate { it.copy(busy = true) }
-                deliverHeld(typed, ids.live ?: ids.stored)
-            }
-        }
+        if (opened) deliverTypedHeldAfterOpen()
         if (opened && source is ChatSource.Stored) {
             // Opening the chat reads it: Hermes' shared watermark is cleared
             // so Desktop and other phones see it read (docs/protocol/plan2.md
@@ -3508,6 +3504,7 @@ class ChatViewModel(
         viewModelScope.launch {
             try {
                 val wasUnopened = !hasResumed
+                resumeConfirmed = false
                 withResumeGap {
                     val resumeStoredId = ids.stored.takeIf { it.isNotBlank() }
                         ?: (source as? ChatSource.Stored)?.stored.orEmpty()
@@ -3515,6 +3512,7 @@ class ChatViewModel(
                     silenceFilter.reset()
                     applyResolvedIds(resumed.ids)
                     hasResumed = true
+                    resumeConfirmed = true
                     _folder.value = resumed.cwd
                     seedContext(resumed)
                     applyPendingSessionModel()
@@ -3535,6 +3533,7 @@ class ChatViewModel(
                     notifyResumeSettled(resumed)
                 }
                 restoreHeldRows()
+                deliverTypedHeldAfterOpen()
                 if (wasUnopened && source is ChatSource.Stored) {
                     markOpenedRead()
                     cacheTranscript()
@@ -3545,6 +3544,16 @@ class ChatViewModel(
                     applyImmediate { it.copy(error = dashboardErrorMessage(t)) }
                 }
             }
+        }
+    }
+
+    private suspend fun deliverTypedHeldAfterOpen() {
+        val typed = HeldSends.all(heldKey)
+            .takeWhile { it.status == OutboxStatus.Pending && !it.possiblySent }
+            .filterNot { it.id in heldBeforeOpen }
+        if (typed.isNotEmpty()) {
+            applyImmediate { it.copy(busy = true) }
+            deliverHeld(typed, ids.live ?: ids.stored)
         }
     }
 
@@ -3761,6 +3770,7 @@ class ChatViewModel(
 
     private fun onReconnected() {
         checklists.readAgain()
+        resumeConfirmed = false
         viewModelScope.launch {
             try {
                 var settlementsPersisted = true
@@ -3775,6 +3785,7 @@ class ChatViewModel(
                     silenceFilter.reset()
                     applyResolvedIds(resumed.ids)
                     hasResumed = true
+                    resumeConfirmed = true
                     _folder.value = resumed.cwd
                     seedContext(resumed)
                     applyPendingSessionModel()

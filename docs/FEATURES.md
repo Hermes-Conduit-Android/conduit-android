@@ -1124,6 +1124,14 @@ restored into an empty composer); if the chat is off-screen, a local
 notification with a **Retry** action respects your lock-screen privacy
 setting.
 
+If Hermes refuses a chat's `session.resume` on a socket (for example a fresh
+reconnect), Conduit does not treat the chat as subscribed: the refusal clears
+the chat's subscription for that socket, the app retries through its normal
+bounded reconnect/backoff with a fresh socket, and messages (typed or live
+voice) wait or fail retryably until a resume is confirmed on the current
+socket. Diagnostics keeps a redacted line (method, error code/detail class,
+socket generation, attempt) without chat text or secrets.
+
 ### Thinking orbs (activity-mapped working states)
 
 Active bot work uses procedural dotted working-blue orbs (`ConduitOrb`, ported from `thinking-orbs`) whose geometry reflects what Hermes is doing: orbits for general working, a scanning globe for searching/reading/browsing/loading capabilities, a twisting cube lattice for terminal/coding/editing, a node web for delegating/messaging/MCP, and a flowing ribbon for thinking. Orbs appear alongside readable status text on the chat working/streaming line, running session rows, Bots Home portrait pills and list rows (keeping standard non-orb indicators when waiting on your approval or input), BotWork cards/marks, and capability/Skill Hub loading states. Under Reduce Motion, Battery Saver, moderate+ thermal throttling, or when off screen, orbs freeze to a deterministic still frame with zero animation loop work.

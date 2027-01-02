@@ -56,12 +56,14 @@ import app.conduit.android.proto.SlashCatalog
 import app.conduit.android.proto.SlashExecResult
 import app.conduit.android.proto.StreamEvent
 import app.conduit.android.proto.WorkspaceFolders
+import app.conduit.android.push.TapChat
 import app.conduit.android.ui.certainlyNotSent
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -166,6 +168,9 @@ data class Resumed(
     val provider: String? = null,
     val reasoningEffort: String? = null,
 )
+
+/** A `prompt.submit` refused before it was sent because this socket has no confirmed resume for the chat. */
+private class SubscriptionNotConfirmedException(message: String) : IOException(message)
 
 class Connection(
     private val store: CredentialStore,
@@ -391,6 +396,25 @@ class Connection(
      */
     private val sessionGenerations = SessionGenerations()
 
+    /**
+     * Socket generation at which each session id (stored or live alias) last
+     * confirmed a subscription through a successful `session.resume`. A
+     * confirmation only counts on the current open socket generation; a
+     * refusal removes that generation's entry and gates `prompt.submit`.
+     */
+    private val sessionSubscriptions = ConcurrentHashMap<String, Int>()
+
+    /** Refusals that gate `prompt.submit` on one socket generation, per session alias. */
+    private data class ResumeRefusal(val generation: Int, val retryable: Boolean)
+
+    private val resumeRefusals = ConcurrentHashMap<String, ResumeRefusal>()
+
+    /** `"alias@generation"` of resumes in flight, so submit gating does not abort them. */
+    private val activeResumes: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    /** Fresh-socket reconnects triggered by a resume failure streak, keyed by session. */
+    private val resumeRecoveryAttempts = ConcurrentHashMap<String, Int>()
+
     /** The authority's `confirm` token per `(sessionId, model, provider)` (iOS `modelConfirmTokens`). */
     private val modelConfirmTokens = ConcurrentHashMap<String, String>()
 
@@ -563,6 +587,7 @@ class Connection(
             val prevDash = credentials?.baseUrl?.trim()?.trimEnd('/')?.lowercase()
             val prevProf = credentials?.profile
             val nextDash = nextDashScope
+            if (prevDash != nextDash || prevProf != latest.profile || credentialsReplaced) clearSessionSubscriptions()
             credentials = latest
             applyCloudflareAccess(latest)
             store.save(latest)
@@ -631,6 +656,7 @@ class Connection(
         }
         if (kept.first) {
             if (kept.second != c.profile) {
+                clearSessionSubscriptions()
                 onProfileChanged?.invoke(c.profile)
             }
             return
@@ -665,6 +691,7 @@ class Connection(
         val previousProfile = credentials?.profile
         val nextDashboard = normalizeDashboardScope(c.baseUrl)
         if (previousDashboard != nextDashboard) openSocketOwner = null
+        if (previousDashboard != nextDashboard || previousProfile != c.profile) clearSessionSubscriptions()
         val samePassword = c.mode is AuthMode.Password &&
             credentials?.mode == c.mode &&
             credentials?.baseUrl?.let(::normalizeDashboardBase) == normalizeDashboardBase(c.baseUrl)
@@ -747,6 +774,7 @@ class Connection(
             _pluginCapabilities.value = NotifierPluginCapabilities()
             _lastError.value = null
             pendingDisplaySudo.clear()
+            clearSessionSubscriptions()
             if (endsSignIn) BotScreenModel.clearAllForSignOut()
         }
         endQuietReturn()
@@ -1782,57 +1810,78 @@ class Connection(
             put("source", "desktop")
             if (!profile.isNullOrBlank()) put("profile", profile)
         }
-        val result = socket.call(
-            METHOD_SESSION_RESUME, params, timeoutMs = SESSION_RESUME_TIMEOUT_MS, expectedGeneration = expectedGeneration,
-        )
-        val obj = result as? JsonObject ?: JsonObject(emptyMap())
-        val live = stringOf(obj["session_id"])
-        val storedId = stringOf(obj["resumed"]) ?: stored
-        val ids = ChatIds(live = live, stored = storedId)
-        registerChat(ids)
-        // The profile the resume went to: the one named, else the one
-        // recorded for this chat (iOS `noteSessionProfile` at resume).
-        noteSessionProfile(
-            profile?.takeIf { it.isNotBlank() } ?: sessionProfiles[stored],
-            listOf(stored, ids.live, ids.stored),
-        )
-        sessionRevisions.noteFromResult(result, stored, ids.live, ids.stored)
-        sessionGenerations.noteFromResult(result, stored, ids.live, ids.stored)
-        val running = (obj["running"] as? JsonPrimitive)?.booleanOrNull ?: false
-        val messages = Parse.transcript(result)
-        val approval = Parse.pendingApproval(result)
-        val pendingClarify = Parse.pendingClarify(result)
-        replayOpenDisplaySudoRequests(obj["open_requests"])
-        // The snapshot's window and prompt cache deadline (iOS parses them off
-        // `session.info`/resume; PromptCache.swift:53-60).
-        val info = obj["info"] as? JsonObject
-        val context = info?.let { ContextParse.snapshotContext(it) }
-        val promptCacheWarmUntil = info?.let { ContextParse.snapshotPromptCache(it) }
-        // The chat's working folder, from the snapshot's `cwd` (iOS
-        // `SessionRuntimeSnapshot.cwd`, HermesClient.swift:627).
-        val cwd = stringOf(obj["cwd"]) ?: info?.let { stringOf(it["cwd"]) }
-        val usage = info?.get("usage") as? JsonObject
-        val model = stringOf(info?.get("model")) ?: stringOf(obj["model"]) ?: stringOf(usage?.get("model"))
-        val provider = stringOf(info?.get("provider")) ?: stringOf(obj["provider"]) ?: stringOf(usage?.get("provider"))
-        val reasoningEffort = Parse.reasoningEffortOf(info) ?: Parse.reasoningEffortOf(obj)
-        log("resume ids=${ids.live}/${ids.stored} messages=${messages.size} running=$running approval=${approval?.requestId} clarify=${pendingClarify?.requestId}")
-        return Resumed(
-            ids = ids,
-            messages = messages,
-            running = running,
-            approval = approval,
-            pendingClarify = pendingClarify,
-            pendingInputPrompts = InputPromptActivity.pendingFromOpenRequests(obj["open_requests"]),
-            pendingConnection = (obj["pending_connection"] as? JsonObject)?.let(ConnectionActivity::from),
-            context = context,
-            promptCacheWarmUntil = promptCacheWarmUntil,
-            cwd = cwd?.trim()?.takeIf { it.isNotEmpty() },
-            executionGeneration = SessionAuthority.executionGenerationOf(result),
-            subscriptionId = stringOf(obj["subscription_id"]),
-            model = model?.trim()?.takeIf { it.isNotEmpty() },
-            provider = provider?.trim()?.takeIf { it.isNotEmpty() },
-            reasoningEffort = reasoningEffort?.trim()?.takeIf { it.isNotEmpty() },
-        )
+        val generation = expectedGeneration ?: currentSocketGeneration()
+        val trackedAliases = subscriptionAliases(stored)
+        if (generation != null) trackedAliases.forEach { activeResumes += "$it@$generation" }
+        try {
+            val result = socket.call(
+                METHOD_SESSION_RESUME,
+                params,
+                timeoutMs = SESSION_RESUME_TIMEOUT_MS,
+                expectedGeneration = expectedGeneration ?: generation,
+            )
+            // An acknowledgement that lands after the socket changed belongs to
+            // the old generation: it must not subscribe the new socket.
+            if (generation == null || generation != currentSocketGeneration()) {
+                throw RpcSocketClosedException("connection changed")
+            }
+            val obj = result as? JsonObject ?: JsonObject(emptyMap())
+            val live = stringOf(obj["session_id"])
+            val storedId = stringOf(obj["resumed"]) ?: stored
+            val ids = ChatIds(live = live, stored = storedId)
+            registerChat(ids)
+            // The profile the resume went to: the one named, else the one
+            // recorded for this chat (iOS `noteSessionProfile` at resume).
+            noteSessionProfile(
+                profile?.takeIf { it.isNotBlank() } ?: sessionProfiles[stored],
+                listOf(stored, ids.live, ids.stored),
+            )
+            sessionRevisions.noteFromResult(result, stored, ids.live, ids.stored)
+            sessionGenerations.noteFromResult(result, stored, ids.live, ids.stored)
+            val running = (obj["running"] as? JsonPrimitive)?.booleanOrNull ?: false
+            val messages = Parse.transcript(result)
+            val approval = Parse.pendingApproval(result)
+            val pendingClarify = Parse.pendingClarify(result)
+            replayOpenDisplaySudoRequests(obj["open_requests"])
+            // The snapshot's window and prompt cache deadline (iOS parses them off
+            // `session.info`/resume; PromptCache.swift:53-60).
+            val info = obj["info"] as? JsonObject
+            val context = info?.let { ContextParse.snapshotContext(it) }
+            val promptCacheWarmUntil = info?.let { ContextParse.snapshotPromptCache(it) }
+            // The chat's working folder, from the snapshot's `cwd` (iOS
+            // `SessionRuntimeSnapshot.cwd`, HermesClient.swift:627).
+            val cwd = stringOf(obj["cwd"]) ?: info?.let { stringOf(it["cwd"]) }
+            val usage = info?.get("usage") as? JsonObject
+            val model = stringOf(info?.get("model")) ?: stringOf(obj["model"]) ?: stringOf(usage?.get("model"))
+            val provider = stringOf(info?.get("provider")) ?: stringOf(obj["provider"]) ?: stringOf(usage?.get("provider"))
+            val reasoningEffort = Parse.reasoningEffortOf(info) ?: Parse.reasoningEffortOf(obj)
+            if (generation != currentSocketGeneration()) throw RpcSocketClosedException("connection changed")
+            log("resume ids=${ids.live}/${ids.stored} messages=${messages.size} running=$running approval=${approval?.requestId} clarify=${pendingClarify?.requestId}")
+            noteResumeConfirmed(stored, ids, generation)
+            return Resumed(
+                ids = ids,
+                messages = messages,
+                running = running,
+                approval = approval,
+                pendingClarify = pendingClarify,
+                pendingInputPrompts = InputPromptActivity.pendingFromOpenRequests(obj["open_requests"]),
+                pendingConnection = (obj["pending_connection"] as? JsonObject)?.let(ConnectionActivity::from),
+                context = context,
+                promptCacheWarmUntil = promptCacheWarmUntil,
+                cwd = cwd?.trim()?.takeIf { it.isNotEmpty() },
+                executionGeneration = SessionAuthority.executionGenerationOf(result),
+                subscriptionId = stringOf(obj["subscription_id"]),
+                model = model?.trim()?.takeIf { it.isNotEmpty() },
+                provider = provider?.trim()?.takeIf { it.isNotEmpty() },
+                reasoningEffort = reasoningEffort?.trim()?.takeIf { it.isNotEmpty() },
+            )
+        } catch (t: Throwable) {
+            if (t is CancellationException && t !is TimeoutCancellationException) throw t
+            noteResumeFailed(stored, generation ?: currentSocketGeneration() ?: -1, t)
+            throw t
+        } finally {
+            if (generation != null) trackedAliases.forEach { activeResumes.remove("$it@$generation") }
+        }
     }
 
     /**
@@ -1921,7 +1970,9 @@ class Connection(
             if (!isScopeCurrent(dashboard)) throw RpcSocketClosedException("connection changed")
             submit()
         } catch (e: Exception) {
-            if (e is RpcError || certainlyNotSent(e)) discardTurnSurface(live, text, http)
+            if (e is RpcError || e is SubscriptionNotConfirmedException || certainlyNotSent(e)) {
+                discardTurnSurface(live, text, http)
+            }
             throw e
         }
     }
@@ -1962,6 +2013,7 @@ class Connection(
         val live = liveIdFor(id)
         val (stored, recordedProfile) = resumeTarget(id, profile)
         val effectiveProfile = recordedProfile ?: profileName()
+        ensureSubscriptionConfirmed(id, live, stored)
         val submitId = submissionId?.trim()?.takeIf { it.isNotEmpty() } ?: UUID.randomUUID().toString()
         val params = buildJsonObject {
             put("session_id", live)
@@ -2001,6 +2053,7 @@ class Connection(
                 // same socket generation, confirm the subscription, then retry
                 // once with the same submission_id (#370).
                 val resumeGen = expectedGeneration ?: socket.openedGeneration.takeIf { it >= 0 }
+                if (resumeGen != null) noteSubscriptionLost(id, live, stored, resumeGen)
                 val resumed = resumeForSubscription(stored, effectiveProfile, expectedGeneration = resumeGen)
                     ?: throw error
                 val retryLive = resumed.ids.live?.takeIf { it.isNotBlank() } ?: live
@@ -2010,7 +2063,14 @@ class Connection(
                         "profile" to JsonPrimitive(effectiveProfile),
                     ),
                 )
-                val result = submitOnce(retryParams, resumeGen)
+                val result = try {
+                    submitOnce(retryParams, resumeGen)
+                } catch (retryError: RpcError) {
+                    if (resumeGen != null && SessionAuthority.isSubscriptionRequired(retryError)) {
+                        noteSubscriptionLost(id, retryLive, id, resumeGen)
+                    }
+                    throw retryError
+                }
                 sessionGenerations.noteFromResult(result, retryLive, id)
                 return result
             }
@@ -4203,6 +4263,7 @@ class Connection(
             if (current != null && current != attemptCredentials) return@synchronized false
             signedIn = false
             openSocketOwner = null
+            clearSessionSubscriptions()
             terminalAuthFailedCredentials = current ?: attemptCredentials
             clearPasswordAuthCache()
             _lastError.value = error
@@ -4337,13 +4398,176 @@ class Connection(
         expectedGeneration: Int?,
     ): Resumed? {
         return try {
-            resume(stored, profile, expectedGeneration = expectedGeneration)
-                .takeIf { !it.subscriptionId.isNullOrBlank() }
+            val resumed = resume(stored, profile, expectedGeneration = expectedGeneration)
+            if (!resumed.subscriptionId.isNullOrBlank()) return resumed
+            val generation = expectedGeneration ?: currentSocketGeneration() ?: -1
+            if (generation >= 0) {
+                markResumeRefused(
+                    stored, resumed.ids.live, resumed.ids.stored,
+                    generation = generation, retryable = true,
+                )
+            }
+            val attempt = (resumeRecoveryAttempts[canonicalSessionId(stored)] ?: 0) + 1
+            val diagnostic = "session.resume unconfirmed gen=$generation attempt=$attempt detail=no_subscription_id"
+            log(diagnostic)
+            DiagLog.record("conn", diagnostic)
+            null
         } catch (t: Throwable) {
             if (t is CancellationException || t is RpcSocketClosedException) throw t
-            log("subscription resume failed: ${t.message}")
+            log("subscription resume failed: ${resumeFailureSummary(t)}")
             null
         }
+    }
+
+    // ------------------------------------------------------------------
+    // session subscription state (per socket generation)
+    // ------------------------------------------------------------------
+
+    private fun currentSocketGeneration(): Int? {
+        val opened = socket.openedGeneration
+        return opened.takeIf {
+            it >= 0 && socket.state.value == SocketState.Open && socket.generation == opened
+        }
+    }
+
+    /** Every stored/live alias known for [ids], trimmed and non-blank. */
+    private fun subscriptionAliases(vararg ids: String?): Set<String> {
+        val out = LinkedHashSet<String>()
+        for (raw in ids) {
+            val id = raw?.trim().orEmpty()
+            if (id.isEmpty()) continue
+            out += id
+            val chat = knownChats[id] ?: continue
+            chat.stored.trim().takeIf { it.isNotEmpty() }?.let(out::add)
+            chat.live?.trim()?.takeIf { it.isNotEmpty() }?.let(out::add)
+        }
+        return out
+    }
+
+    private fun canonicalSessionId(stored: String): String =
+        durableIdFor(stored) ?: stored.trim()
+
+    private fun clearSessionSubscriptions() {
+        sessionSubscriptions.clear()
+        resumeRefusals.clear()
+        activeResumes.clear()
+        resumeRecoveryAttempts.clear()
+    }
+
+    private fun noteResumeConfirmed(stored: String, ids: ChatIds, generation: Int) {
+        if (generation != currentSocketGeneration()) return
+        subscriptionAliases(stored, ids.live, ids.stored).forEach { alias ->
+            sessionSubscriptions.compute(alias) { _, old ->
+                if (old == null || old <= generation) generation else old
+            }
+            val refusal = resumeRefusals[alias]
+            if (refusal != null && refusal.generation <= generation) resumeRefusals.remove(alias, refusal)
+            resumeRecoveryAttempts.remove(alias)
+        }
+        resumeRecoveryAttempts.remove(canonicalSessionId(stored))
+    }
+
+    private fun safeToken(raw: String?): String? =
+        raw?.trim()?.takeIf { it.isNotEmpty() }
+            ?.replace(Regex("[^A-Za-z0-9_.-]"), "_")
+            ?.take(32)
+
+    /** Redacted failure summary: method/code/detail class only, never messages, ids or text. */
+    private fun resumeFailureSummary(error: Throwable): String {
+        if (error !is RpcError) return "error=${error.javaClass.simpleName}"
+        val detail = when {
+            TapChat.isNotFound(error) -> "not_found"
+            SessionAuthority.isSubscriptionRequired(error) -> "subscription_required"
+            else -> safeToken(SessionAuthority.reason(error)) ?: "rpc_error"
+        }
+        val field = (error.data as? JsonObject)?.get("field")
+            ?.let { (it as? JsonPrimitive)?.contentOrNull }
+            ?.let(::safeToken)
+        val fieldPart = field?.let { " field=$it" }.orEmpty()
+        return "code=${error.code} detail=$detail$fieldPart"
+    }
+
+    private fun markResumeRefused(vararg ids: String?, generation: Int, retryable: Boolean) {
+        if (generation < 0) return
+        for (alias in subscriptionAliases(*ids)) {
+            if (sessionSubscriptions[alias] == generation) sessionSubscriptions.remove(alias, generation)
+            val old = resumeRefusals[alias]
+            if (old == null || old.generation <= generation) {
+                resumeRefusals[alias] = ResumeRefusal(generation, retryable)
+            }
+        }
+    }
+
+    private fun noteSubscriptionLost(id: String, live: String, stored: String, generation: Int) {
+        markResumeRefused(id, live, stored, generation = generation, retryable = true)
+    }
+
+    private fun noteResumeFailed(stored: String, generation: Int, error: Throwable) {
+        val isNotFound = error is RpcError && TapChat.isNotFound(error)
+        val recoverable = generation >= 0 && generation == currentSocketGeneration() &&
+            error !is CancellationException && error !is RpcSocketClosedException && !isNotFound
+        if (generation >= 0) markResumeRefused(stored, generation = generation, retryable = recoverable)
+        val key = canonicalSessionId(stored)
+        val failureAttempt = (resumeRecoveryAttempts[key] ?: 0) + 1
+        val diagnostic = "session.resume failed gen=$generation attempt=$failureAttempt ${resumeFailureSummary(error)}"
+        log(diagnostic)
+        DiagLog.record("conn", diagnostic)
+        if (!recoverable) return
+        val attempt = resumeRecoveryAttempts.merge(key, 1, Int::plus) ?: 1
+        if (attempt > MAX_RESUME_RECOVERY_ATTEMPTS) {
+            val limit = "session.resume recovery limit reached gen=$generation attempt=$attempt"
+            log(limit)
+            DiagLog.record("conn", limit)
+            return
+        }
+        log("resume failed on socket generation $generation; reconnecting (attempt $attempt/$MAX_RESUME_RECOVERY_ATTEMPTS)")
+        socket.close()
+    }
+
+    private fun requestResumeRecovery(stored: String, generation: Int, reason: String): Boolean {
+        if (generation != currentSocketGeneration()) return false
+        val key = canonicalSessionId(stored)
+        val attempt = resumeRecoveryAttempts.merge(key, 1, Int::plus) ?: 1
+        if (attempt > MAX_RESUME_RECOVERY_ATTEMPTS) {
+            val limit = "$reason; recovery limit reached gen=$generation attempt=$attempt"
+            log(limit)
+            DiagLog.record("conn", limit)
+            return false
+        }
+        val diagnostic = "$reason gen=$generation attempt=$attempt/$MAX_RESUME_RECOVERY_ATTEMPTS"
+        log(diagnostic)
+        DiagLog.record("conn", diagnostic)
+        socket.close()
+        return true
+    }
+
+    private suspend fun ensureSubscriptionConfirmed(id: String, live: String, stored: String) {
+        val generation = currentSocketGeneration() ?: return
+        val aliases = subscriptionAliases(id, live, stored)
+        if (aliases.any { sessionSubscriptions[it] == generation }) return
+        val refused = aliases.firstNotNullOfOrNull { alias ->
+            resumeRefusals[alias]?.takeIf { it.generation == generation }
+        }
+        val staleConfirmed = aliases.any {
+            sessionSubscriptions.containsKey(it) || resumeRefusals.containsKey(it)
+        }
+        if (refused == null && !staleConfirmed) return
+        if (aliases.any { "$it@$generation" in activeResumes }) {
+            throw RpcSocketClosedException("socket closed before frame could be sent")
+        }
+        // A fresh socket is waiting for its own resume (or onReconnected will
+        // send it): queue the send instead of dropping the healthy socket.
+        if (refused == null) {
+            throw RpcSocketClosedException("socket closed before frame could be sent")
+        }
+        if (refused.retryable &&
+            requestResumeRecovery(stored, generation, "prompt.submit gated until session.resume confirms")
+        ) {
+            throw RpcSocketClosedException("socket closed before frame could be sent")
+        }
+        throw SubscriptionNotConfirmedException(
+            tr("Hermes didn't confirm this chat is ready. Try again."),
+        )
     }
 
     /**
@@ -4373,7 +4597,7 @@ class Connection(
         } catch (t: Throwable) {
             if (t is CancellationException) throw t
             if (expectedGeneration != null && t is RpcSocketClosedException) throw t
-            log("generation refresh resume failed: ${t.message}")
+            log("generation refresh resume failed: ${resumeFailureSummary(t)}")
             null
         }
     }
@@ -4389,6 +4613,9 @@ class Connection(
     }
 
     companion object {
+        /** Fresh-socket reconnects one resume failure streak may trigger. */
+        private const val MAX_RESUME_RECOVERY_ATTEMPTS = 2
+
         /** Strip query string from a URL for logging (never log tickets/tokens). */
         fun stripQuery(url: String): String = url.substringBefore('?')
 
