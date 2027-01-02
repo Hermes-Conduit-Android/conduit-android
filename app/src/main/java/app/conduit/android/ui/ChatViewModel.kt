@@ -1733,10 +1733,11 @@ class ChatViewModel(
      * Interrupt stops the turn and sends the words as a new one.
      */
     fun submitInMode(text: String, mode: BusyInputMode) = forTap(tapped(text)) {
-        val slash = if (_attachments.value.isEmpty()) Parse.parseSlashCommand(text) else null
-        DiagTraces.send.note(composerTap, if (slash != null) "Slash command" else "Hermes is busy: ${mode.name}")
+        val slash = Parse.parseSlashCommand(text)
         if (slash?.name in START_OVER_COMMANDS) return startOver()
-        if (slash != null) runSlash(slash) else when (mode) {
+        val asSlash = slash?.takeIf { _attachments.value.isEmpty() }
+        DiagTraces.send.note(composerTap, if (asSlash != null) "Slash command" else "Hermes is busy: ${mode.name}")
+        if (asSlash != null) runSlash(asSlash) else when (mode) {
             BusyInputMode.Steer -> steer(text)
             BusyInputMode.Queue -> queue(text)
             BusyInputMode.Interrupt -> interruptAndSend(text)
