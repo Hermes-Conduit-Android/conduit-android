@@ -5,6 +5,7 @@ import app.conduit.android.push.DashboardRequest
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -29,6 +30,8 @@ class QwenLiveSessionTest {
         val bodies = mutableListOf<JsonObject?>()
         var webrtcFailure: Exception? = null
         var webrtcCalls = 0
+        var hangToken = false
+        var hangWebRtc = false
 
         override suspend fun request(
             method: String,
@@ -40,11 +43,15 @@ class QwenLiveSessionTest {
             calls += method to path
             bodies += body
             return when {
-                path.endsWith("/token") -> obj(
-                    """{"ok":true,"provider":"qwen","model":"qwen3.8-omni-flash-realtime","token":"st-secret-token","websocket_url":"wss://w.ap-southeast-1.maas.aliyuncs.com/api-ws/v1/realtime","voice":"Serena"}""",
-                )
+                path.endsWith("/token") -> {
+                    if (hangToken) awaitCancellation()
+                    obj(
+                        """{"ok":true,"provider":"qwen","model":"qwen3.8-omni-flash-realtime","token":"st-secret-token","websocket_url":"wss://w.ap-southeast-1.maas.aliyuncs.com/api-ws/v1/realtime","voice":"Serena"}""",
+                    )
+                }
                 path.endsWith("/webrtc") -> {
                     webrtcCalls++
+                    if (hangWebRtc) awaitCancellation()
                     webrtcFailure?.let { throw it }
                     obj("""{"ok":true,"sdp":"v=0 answer"}""")
                 }
@@ -121,9 +128,13 @@ class QwenLiveSessionTest {
         makePeer: ((QwenLivePeer.Listener) -> QwenLivePeer)? = { listener -> FakeQwenLivePeer(listener).also { peers += it } },
         manual: Boolean = false,
         webrtcFailure: Exception? = null,
+        hangToken: Boolean = false,
+        hangWebRtc: Boolean = false,
         block: suspend TestScope.() -> Unit,
     ) = runTest {
         host.webrtcFailure = webrtcFailure
+        host.hangToken = hangToken
+        host.hangWebRtc = hangWebRtc
         val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
         val client = GeminiLiveTokenClient(host, DirectLiveProvider.Qwen) { "default" }
         val setup: (GeminiLiveToken, String?) -> JsonObject = { token, _ ->
@@ -221,6 +232,32 @@ class QwenLiveSessionTest {
             val log = DiagLog.entries.value.joinToString("\n") { it.message }
             assertTrue(log.contains("fallback=websocket"))
             assertFalse(log.contains("v=0"))
+        }
+
+    @Test fun aWebRtcProxyTimeoutFallsBackToWebSocketInsteadOfCancellingTheCall() =
+        withSession(hangWebRtc = true) {
+            val peer = peers.single()
+            advanceTimeBy(GeminiLiveTokenClient.WEBRTC_TIMEOUT_MS + 1)
+            assertTrue(peer.closed)
+            assertTrue(webSocket?.started == true)
+            assertTrue(session.isOpen)
+            assertFalse(session.usesWebRtcAudio)
+            val log = DiagLog.entries.value.joinToString("\n") { it.message }
+            assertTrue(log.contains("webrtc unavailable: timeout"))
+            assertTrue(log.contains("fallback=websocket"))
+            assertFalse(log.contains("v=0"))
+        }
+
+    @Test fun aTokenTimeoutFallsBackToWebSocketInsteadOfCancellingTheCall() =
+        withSession(hangToken = true) {
+            advanceTimeBy(GeminiLiveTokenClient.TOKEN_TIMEOUT_MS + 1)
+            assertTrue(peers.isEmpty())
+            assertTrue(webSocket?.started == true)
+            assertTrue(session.isOpen)
+            assertFalse(session.usesWebRtcAudio)
+            val log = DiagLog.entries.value.joinToString("\n") { it.message }
+            assertTrue(log.contains("webrtc unavailable: token timeout"))
+            assertTrue(log.contains("fallback=websocket"))
         }
 
     @Test fun manualTurnDetectionSkipsWebRtcAndUsesWebSocket() {

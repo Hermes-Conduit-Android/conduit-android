@@ -2251,8 +2251,9 @@ chat uses the same choice):
   the phone sends its offer through your Hermes host (`POST
   /api/plugins/conduit_push/qwen-live/webrtc`), Alibaba's answer comes back
   through the host, audio flows over an Opus RTP track, and model events use
-  the `oai-events` DataChannel. The microphone is attached only after
-  `session.updated`. Any WebRTC failure or an older host without that route
+  the `oai-events` DataChannel the phone creates or a server-created event
+  channel such as `txt`, whichever is active. The microphone is attached only
+  after `session.updated`. Any WebRTC failure or an older host without that route
   falls back to the WebSocket session; Manual turn detection
   (`turn_detection: null`) also stays on WebSocket because WebRTC supports
   only server-side VAD. Over WebRTC the **Interrupt** button stays disabled

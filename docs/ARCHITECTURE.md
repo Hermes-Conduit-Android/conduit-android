@@ -519,8 +519,10 @@ phone (`ConduitApp`).
   uses the shared WebRTC peer core (`WebRtcAudioPeer` in `voice/live/GptLivePeer.kt`, also backing `WebRtcGptLivePeer`)
   with `WebRtcRuntime`, `GptLiveAudioRoute`, `PeerConnectionFactory` and `JavaAudioDeviceModule`.
   `WebRtcQwenLivePeer` negotiates one sendrecv audio transceiver (Opus only, 16 kHz `maxplaybackrate`, `usedtx=1`,
-  32 kbps uplink cap checked after the answer) and the `oai-events` DataChannel (also accepting server-created
-  channels), without a microphone track; `QwenLiveSession` sends `session.update` after `session.created`, attaches the mic track only after `session.updated`, and sends the Gemini-shaped frames through `QwenLiveAdapter`
+  32 kbps uplink cap checked after the answer) and the client-created `oai-events` DataChannel. It also accepts
+  server-created event channels (typically `txt`), which become the active event channel; losing the active
+  server channel ends the WebRTC call so it falls back instead of sending on the passive client channel. No
+  microphone track is attached at offer time; `QwenLiveSession` sends `session.update` after `session.created`, attaches the mic track only after `session.updated` (not owned by the RTP sender, so peer teardown disposes it once), and sends the Gemini-shaped frames through `QwenLiveAdapter`
   (which ignores PCM/audio/image events on WebRTC). The host SDP proxy is `POST /api/plugins/conduit_push/qwen-live/webrtc` with JSON
   `{ "sdp": "<offer>" }` and `{ "ok": true, "sdp": "<answer>" }` (`GeminiLiveTokenClient.webrtcAnswer`). Any failure or missing route
   logs a safe reason and falls back to the existing `GeminiLiveSession` Qwen WebSocket; Manual turn detection

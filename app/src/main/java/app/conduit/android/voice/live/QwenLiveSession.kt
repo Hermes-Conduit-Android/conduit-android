@@ -5,6 +5,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -110,6 +111,10 @@ class QwenLiveSession(
         LiveVoiceLog.event("qwen", "transport=webrtc")
         val token = try {
             tokens.freshToken()
+        } catch (e: TimeoutCancellationException) {
+            // The host token request timed out: a WebRTC failure, not the caller cancelling the call.
+            LiveVoiceLog.event("qwen", "webrtc unavailable: token timeout")
+            return false
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

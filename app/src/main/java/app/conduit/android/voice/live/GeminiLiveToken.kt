@@ -4,6 +4,8 @@ import app.conduit.android.data.tr
 import app.conduit.android.data.trf
 import app.conduit.android.net.DashboardHttpException
 import app.conduit.android.push.DashboardRequest
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -206,7 +208,10 @@ class GeminiLiveTokenClient(
         if (provider != DirectLiveProvider.Qwen) throw QwenSdpException("unsupported")
         val response = try {
             call("POST", webRtcPath, buildJsonObject { put("sdp", offer) }, WEBRTC_TIMEOUT_MS)
-        } catch (e: kotlinx.coroutines.CancellationException) {
+        } catch (e: TimeoutCancellationException) {
+            // A proxy timeout is a WebRTC failure worth falling back from, not the caller cancelling.
+            throw QwenSdpException("timeout")
+        } catch (e: CancellationException) {
             throw e
         } catch (e: DashboardHttpException) {
             throw QwenSdpException(

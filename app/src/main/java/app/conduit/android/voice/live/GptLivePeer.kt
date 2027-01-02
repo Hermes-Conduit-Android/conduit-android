@@ -165,9 +165,8 @@ internal class WebRtcAudioPeer(
     private var transceiver: RtpTransceiver? = null
     private var microphoneSource: AudioSource? = null
     private var microphone: AudioTrack? = null
-    /** Also read on the session thread by [send]. */
-    @Volatile private var channel: DataChannel? = null
-    @Volatile private var eventChannel: DataChannel? = null
+    /** Kept apart from the WebRTC objects so its rules are testable without native WebRTC. */
+    private val channels = EventChannelBook<DataChannel>(serverChannels = options.serverChannels)
 
     @Volatile private var microphoneEnabled = true
     @Volatile private var speakerEnabled = true
@@ -235,8 +234,7 @@ internal class WebRtcAudioPeer(
         }
         // Before the offer, so that the offer negotiates it.
         val events = peer.createDataChannel(options.channelName, DataChannel.Init()) ?: throw options.offerFailed()
-        channel = events
-        bindChannel(events)
+        bindChannel(events, client = true)
     }
 
     /** Qwen attaches the microphone track after `session.updated`; safe to call more than once. */
@@ -250,9 +248,11 @@ internal class WebRtcAudioPeer(
                 report { onMicrophoneFailed() }
                 return@onWebRtc
             }
-            if (!sender.setTrack(track, true)) {
-                track.dispose()
-                microphoneSource?.dispose()
+            // Not taken over by the sender: [close] disposes the track after the connection, and WebRTC
+            // disposes a track it owns, making that second dispose throw.
+            if (!sender.setTrack(track, false)) {
+                runCatching { track.dispose() }
+                runCatching { microphoneSource?.dispose() }
                 microphone = null
                 microphoneSource = null
                 report { onMicrophoneFailed() }
@@ -301,9 +301,7 @@ internal class WebRtcAudioPeer(
 
     fun send(text: String): Boolean {
         if (closed) return false
-        val open = eventChannel?.takeIf { it.state() == DataChannel.State.OPEN }
-            ?: channel?.takeIf { it.state() == DataChannel.State.OPEN }
-            ?: return false
+        val open = channels.sendTarget { it.state() == DataChannel.State.OPEN } ?: return false
         return open.send(DataChannel.Buffer(ByteBuffer.wrap(text.toByteArray()), false))
     }
 
@@ -327,17 +325,12 @@ internal class WebRtcAudioPeer(
         closed = true
         // After whatever [connect] is still making, so that all of it is let go.
         executor.execute {
-            listOfNotNull(eventChannel, channel).distinct().forEach { dataChannel ->
-                dataChannel.unregisterObserver()
-                runCatching { dataChannel.close() }
-                dataChannel.dispose()
-            }
-            connection?.dispose()
-            microphone?.dispose()
-            microphoneSource?.dispose()
-            factory?.dispose()
-            eventChannel = null
-            channel = null
+            channels.snapshot().forEach(::disposeChannel)
+            runCatching { connection?.dispose() }
+            runCatching { microphone?.dispose() }
+            runCatching { microphoneSource?.dispose() }
+            runCatching { factory?.dispose() }
+            channels.clear()
             connection = null
             transceiver = null
             microphone = null
@@ -346,6 +339,21 @@ internal class WebRtcAudioPeer(
         }
         executor.shutdown()
         route?.stop()
+    }
+
+    private fun disposeChannel(dataChannel: DataChannel) {
+        runCatching { dataChannel.unregisterObserver() }
+        runCatching { dataChannel.close() }
+        runCatching { dataChannel.dispose() }
+    }
+
+    /** Lets go of a channel WebRTC already closed, on the WebRTC thread when it is still running. */
+    private fun retire(dataChannel: DataChannel) {
+        try {
+            executor.execute { disposeChannel(dataChannel) }
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+            disposeChannel(dataChannel)
+        }
     }
 
     /** Runs [block] on the WebRTC thread unless the peer is closed or its executor has shut down. */
@@ -358,9 +366,10 @@ internal class WebRtcAudioPeer(
         }
     }
 
-    private fun bindChannel(dataChannel: DataChannel) {
+    private fun bindChannel(dataChannel: DataChannel, client: Boolean = false) {
+        if (!channels.add(dataChannel, client)) return
         dataChannel.registerObserver(ChannelObserver(dataChannel))
-        if (options.serverChannels && eventChannel == null) eventChannel = dataChannel
+        if (dataChannel.state() == DataChannel.State.OPEN) channels.activate(dataChannel)
     }
 
     /** WebRTC reports on its own threads; the listener hears of it on the main one, in the same order. */
@@ -416,12 +425,14 @@ internal class WebRtcAudioPeer(
 
         override fun onStateChange() {
             when (events.state()) {
-                DataChannel.State.OPEN -> if (options.serverChannels) eventChannel = events
+                DataChannel.State.OPEN -> channels.activate(events)
                 DataChannel.State.CLOSED -> {
-                    if (eventChannel === events) eventChannel = null
-                    val anotherOpen = listOfNotNull(eventChannel, channel)
-                        .any { it !== events && it.state() == DataChannel.State.OPEN }
-                    if (!anotherOpen) report { onDisconnected() }
+                    // Losing the active server event channel ends the call even if the client's own
+                    // channel is still open: the server may not read that passive channel, so the call
+                    // would wedge instead of falling back.
+                    val reportDisconnect = channels.closed(events) { it.state() == DataChannel.State.OPEN }
+                    retire(events)
+                    if (reportDisconnect) report { onDisconnected() }
                 }
                 else -> Unit
             }
@@ -429,7 +440,7 @@ internal class WebRtcAudioPeer(
 
         override fun onMessage(buffer: DataChannel.Buffer) {
             if (buffer.binary) return
-            if (options.serverChannels) eventChannel = events
+            channels.activate(events)
             // The buffer is only valid during this call.
             val text = Charsets.UTF_8.decode(buffer.data).toString()
             report { onMessage(text) }
@@ -455,6 +466,66 @@ internal class WebRtcAudioPeer(
             val lines = sdp.trim().replace("\r\n", "\n").replace('\r', '\n').replace("\n", "\r\n")
             return if (lines.endsWith("\r\n")) lines else "$lines\r\n"
         }
+    }
+}
+
+/**
+ * Which data channels a [WebRtcAudioPeer] has bound and which one carries model events. For Qwen the
+ * client-created channel is the passive one; a server-created channel (typically `txt`) becomes the active
+ * event channel, and after one has been active the client channel is never used as a silent fallback. Kept
+ * free of WebRTC native types so its rules run as plain unit tests.
+ */
+internal class EventChannelBook<T : Any>(private val serverChannels: Boolean) {
+    private val bound = LinkedHashSet<T>()
+    private var client: T? = null
+    private var active: T? = null
+    private var serverWasActive = false
+
+    /** Adds [channel] once; false when it was already known. */
+    @Synchronized fun add(channel: T, isClient: Boolean = false): Boolean {
+        if (isClient) client = channel
+        return bound.add(channel)
+    }
+
+    /** A server-created channel is open or speaking; [channel] becomes the active event channel. */
+    @Synchronized fun activate(channel: T) {
+        if (!serverChannels || channel === client) return
+        active = channel
+        serverWasActive = true
+    }
+
+    /** The open channel to send on: the active server channel, else the client channel while none was active. */
+    @Synchronized fun sendTarget(open: (T) -> Boolean): T? {
+        active?.let { if (open(it)) return it }
+        if (serverChannels && serverWasActive) return null
+        return client?.takeIf(open)
+    }
+
+    /** Forgets a closed channel; true when the peer should report a disconnect. */
+    @Synchronized fun closed(channel: T, open: (T) -> Boolean): Boolean {
+        if (!bound.remove(channel)) return false
+        if (client === channel) client = null
+        val wasActive = active === channel
+        if (wasActive) {
+            active = null
+            return true
+        }
+        // A passive channel closing is harmless while another one is still open.
+        return bound.none(open)
+    }
+
+    /** Every channel still to unregister, close and dispose. */
+    @Synchronized fun snapshot(): List<T> = LinkedHashSet<T>().apply {
+        addAll(bound)
+        client?.let(::add)
+        active?.let(::add)
+    }.toList()
+
+    @Synchronized fun clear() {
+        bound.clear()
+        client = null
+        active = null
+        serverWasActive = false
     }
 }
 
