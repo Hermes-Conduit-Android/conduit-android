@@ -218,6 +218,18 @@ class HealthSyncJobServiceTest {
         } finally { scope.cancel() }
     }
 
+    @Test fun `category grants are read even when background reads are unsupported`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val perms = HealthConnectSource.permissionsFor(setOf(HealthCategory.SLEEP))
+            val c = testController(scope, bindHost = { HealthHost().call }, bgSupported = { false }, granted = { perms })
+            c.refreshEnvironment()
+            assertEquals(perms, c.state.value.granted)
+            assertFalse(c.state.value.backgroundSupported == true)
+            assertFalse(c.state.value.backgroundSyncActive)
+        } finally { scope.cancel() }
+    }
+
     @Test fun `cancelling stalled background pass releases health mutex`() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         try {

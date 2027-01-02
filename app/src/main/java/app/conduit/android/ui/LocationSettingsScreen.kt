@@ -82,6 +82,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.conduit.android.ConduitApp
+import app.conduit.android.data.PhonePermissionCopy
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
 import app.conduit.android.location.LocationFixProvider
@@ -319,7 +320,7 @@ fun LocationSettingsScreen(onBack: () -> Unit) {
         if (ui.access == LocationFixProvider.Access.NONE && settings.isOn) {
             item(key = "loc-access-off") {
                 SettingsNoticeBanner(
-                    message = tr("Location is off for Conduit on this phone."),
+                    message = PhonePermissionCopy.location(),
                     isError = true,
                     trailing = {
                         ConduitAccentButton(

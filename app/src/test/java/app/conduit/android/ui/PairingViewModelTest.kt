@@ -180,7 +180,7 @@ class PairingViewModelTest {
         assertFalse(vm.state.value.isRegistered)
 
         vm.onPermissionDenied()
-        assertEquals("Notifications denied", vm.state.value.notificationsError)
+        assertEquals("Notifications aren't allowed yet. You can allow them in Settings > Permissions.", vm.state.value.notificationsError)
     }
 
     @Test

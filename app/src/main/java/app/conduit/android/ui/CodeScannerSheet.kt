@@ -36,6 +36,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.*
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import app.conduit.android.data.PhonePermissionCopy
 import app.conduit.android.data.SetupPrompt
 import app.conduit.android.data.tr
 import app.conduit.android.ui.theme.ConduitAccentButton
@@ -109,7 +110,7 @@ fun CodeScannerSheet(
                     onUnreadable = { showsUnreadable = true; unreadableCount += 1 },
                     onUnsupported = { access = CameraAccess.Unsupported },
                 )
-                CameraAccess.Denied -> CameraNotice(tr("Scanning a code needs camera access. You can allow it in Settings.")) {
+                CameraAccess.Denied -> CameraNotice(PhonePermissionCopy.scanner()) {
                     runCatching {
                         context.startActivity(
                             Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))

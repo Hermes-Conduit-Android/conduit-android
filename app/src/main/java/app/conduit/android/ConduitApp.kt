@@ -567,6 +567,73 @@ class ConduitApp : Application() {
         )
     }
 
+    /** What the phone allows now, for the hidden phone access guide ([PhoneAccessGuidance]). */
+    private fun phoneAccessSnapshot(): app.conduit.android.data.PhoneAccessGuidance.PhoneAccessState {
+        fun granted(permission: String) = androidx.core.content.ContextCompat.checkSelfPermission(
+            this, permission,
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        val place = locationController.state.value
+        val health = healthController.state.value
+        val phone = phoneSyncController.uiState.value
+        val here = sharingDestination()
+        // Sharing bound to another dashboard (or profile) can't be sent where this phone is now.
+        fun boundHere(binding: app.conduit.android.location.LocationBinding?): Boolean =
+            binding != null && here != null && binding.dashboardId == here.dashboardId && binding.profile == here.profile
+        fun effectivePrecision(p: app.conduit.android.location.LocationPrecision): app.conduit.android.location.LocationPrecision =
+            if (place.config.approximateOnly) p.cappedAt(app.conduit.android.location.LocationPrecision.AREA) else p
+        val locationSettings = place.config.settings
+        val locationBoundHere = boundHere(place.config.binding)
+        val healthBoundHere = boundHere(health.preferences.destination)
+        // Calendar, reminders and phone services follow the dashboard they were shared to, not the profile.
+        val phoneBoundHere = here != null && phone.preferences.destination?.dashboardId == here.dashboardId
+        val notificationsAllowed = (android.os.Build.VERSION.SDK_INT < 33 || granted(android.Manifest.permission.POST_NOTIFICATIONS)) &&
+            androidx.core.app.NotificationManagerCompat.from(this).areNotificationsEnabled()
+        val requiredHealth = app.conduit.android.health.HealthConnectSource.categoryReadPermissionsFor(health.preferences.categories)
+        val calendarRead = granted(android.Manifest.permission.READ_CALENDAR)
+        val calendarWrite = granted(android.Manifest.permission.WRITE_CALENDAR)
+        return app.conduit.android.data.PhoneAccessGuidance.PhoneAccessState(
+            microphone = granted(android.Manifest.permission.RECORD_AUDIO),
+            camera = granted(android.Manifest.permission.CAMERA),
+            notifications = notificationsAllowed,
+            location = place.access != app.conduit.android.location.LocationFixProvider.Access.NONE,
+            locationAllTheTime = place.backgroundGranted,
+            locationSharing = if (locationSettings.isOn && locationBoundHere) {
+                app.conduit.android.data.PhoneAccessGuidance.LocationSharing(
+                    talking = locationSettings.talking,
+                    talkingPrecision = effectivePrecision(locationSettings.talkingPrecision),
+                    background = locationSettings.background,
+                    backgroundPrecision = effectivePrecision(locationSettings.backgroundPrecision),
+                    paused = locationSettings.isPaused(System.currentTimeMillis()),
+                )
+            } else if (locationSettings.isOn) {
+                app.conduit.android.data.PhoneAccessGuidance.LocationSharing(
+                    talking = locationSettings.talking,
+                    background = locationSettings.background,
+                    elsewhere = true,
+                )
+            } else {
+                app.conduit.android.data.PhoneAccessGuidance.LocationSharing()
+            },
+            health = health.preferences.isOn,
+            healthElsewhere = health.preferences.isOn && !healthBoundHere,
+            healthGroupsAllowed = health.granted?.let { it.containsAll(requiredHealth) },
+            phoneElsewhere = phone.preferences.isOn && !phoneBoundHere,
+            calendar = phone.preferences.calendar,
+            calendarAllowed = calendarRead && (!phone.preferences.calendar.adds || calendarWrite),
+            reminders = phone.preferences.reminders,
+            remindersReadOnly = phone.preferences.remindersReadOnly,
+            status = phone.preferences.status,
+            focus = phone.preferences.focus,
+            alarms = phone.preferences.alarms,
+            exactAlarmsAllowed = phone.canScheduleExactAlarms,
+            contacts = phone.preferences.contacts,
+            contactsEdit = phone.preferences.contactsEdit,
+            contactsAllowed = granted(android.Manifest.permission.READ_CONTACTS),
+            contactsWritable = granted(android.Manifest.permission.WRITE_CONTACTS),
+            shortcuts = phone.preferences.shortcuts,
+        )
+    }
+
     /** The settings Hermes may ask to change, and the changes that wait for the user. */
     val agentSettings: AgentSettingsSync by lazy {
         AgentSettingsSync(
@@ -1409,6 +1476,8 @@ class ConduitApp : Application() {
         app.conduit.android.data.MiniAppGuidance.savedApps = { dashboardId ->
             miniAppIndex.filter { dashboardId == null || it.dashboardId.equals(dashboardId, ignoreCase = true) }
         }
+        // What the phone allows, for the hidden phone access guide on turns that ask the phone to do something.
+        app.conduit.android.data.PhoneAccessGuidance.snapshot = { phoneAccessSnapshot() }
         app.conduit.android.phone.PhoneSyncHooks.pickedPeopleState = { phoneSyncController.uiState }
         // Walking past geofences wake SpotGeofenceReceiver, which calls this (or the controller itself in a cold process).
         app.conduit.android.location.LocationHooks.spotTransition = { id, entered, atMillis ->

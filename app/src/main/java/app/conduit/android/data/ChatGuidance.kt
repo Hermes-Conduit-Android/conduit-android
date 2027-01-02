@@ -42,16 +42,15 @@ internal object ChatGuidance {
     fun middlewareAnnotation(
         text: String, dashboardId: String?, messages: List<ChatMessage>, chatHasMiniApp: Boolean = false,
     ): String? {
-        if (text.contains(MiniAppGuidance.HEADER) || text.contains(AgentWidgetGuidance.HEADER)) return null
+        if (text.contains(MiniAppGuidance.HEADER) || text.contains(AgentWidgetGuidance.HEADER) || text.contains(PhoneAccessGuidance.HEADER)) return null
         val own = BotMentions.withoutTagNames(BotMentions.strippingAnnotation(text)).lines()
             .filterNot { it.trimStart(' ', '\t').startsWith(">") }.joinToString("\n")
         if (own.contains("```$APP", true) || own.contains("```$WIDGET", true)) return null
         val create = CREATE_INTENT.containsMatchIn(own)
         val edit = EDIT_INTENT.containsMatchIn(own)
         val widgetEdit = WIDGET_EDIT.containsMatchIn(own)
-        if (!create && !edit && !widgetEdit) return null
         val wantsApp = create && APP_WORD.containsMatchIn(own)
-        val target = when {
+        val target = if (!create && !edit && !widgetEdit) null else when {
             WIDGET_WORD.containsMatchIn(own) -> WIDGET
             APP_NAME.containsMatchIn(own) ->
                 if (create || edit && (chatHasMiniApp || MiniAppGuidance.chatContainsMiniApp(messages))) APP else null
@@ -59,10 +58,14 @@ internal object ChatGuidance {
             wantsApp -> APP
             widgetEdit && latest(messages) == WIDGET -> WIDGET
             else -> null
-        } ?: return null
+        }
         if (target == WIDGET) return text + AgentWidgetGuidance.guide(dashboardId)
-        val apps = runCatching { MiniAppGuidance.savedApps?.invoke(dashboardId) }.getOrNull().orEmpty()
-        return text + MiniAppGuidance.guide(apps)
+        if (target == APP) {
+            val apps = runCatching { MiniAppGuidance.savedApps?.invoke(dashboardId) }.getOrNull().orEmpty()
+            return text + MiniAppGuidance.guide(apps)
+        }
+        if (!PhoneAccessGuidance.asksAboutPhone(own)) return null
+        return PhoneAccessGuidance.annotation()?.let { text + it }
     }
 
     fun strippingAnnotation(text: String): String = when {
@@ -70,6 +73,8 @@ internal object ChatGuidance {
             strip(text, MiniAppGuidance.HEADER, MiniAppGuidance.BODY_START, MiniAppGuidance.END)
         text.endsWith(AgentWidgetGuidance.END) ->
             strip(text, AgentWidgetGuidance.HEADER, AgentWidgetGuidance.BODY_START, AgentWidgetGuidance.END)
+        text.endsWith(PhoneAccessGuidance.END) ->
+            strip(text, PhoneAccessGuidance.HEADER, PhoneAccessGuidance.BODY_START, PhoneAccessGuidance.END)
         else -> text
     }
 

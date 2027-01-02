@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import androidx.health.connect.client.PermissionController
 import androidx.health.connect.client.permission.HealthPermission
 import app.conduit.android.ConduitApp
+import app.conduit.android.data.PhonePermissionCopy
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
 import app.conduit.android.health.HealthAvailability
@@ -271,6 +272,11 @@ fun HealthSettingsScreen(onBack: () -> Unit) {
                             }
                             ui.lastError?.let {
                                 SettingsNoticeBanner(message = it, isError = true)
+                            }
+                            val missingGroups = ui.availability == HealthAvailability.AVAILABLE && ui.granted != null &&
+                                !ui.granted.orEmpty().containsAll(HealthConnectSource.categoryReadPermissionsFor(prefs.categories))
+                            if (missingGroups) {
+                                SettingsNoticeBanner(message = PhonePermissionCopy.health(), isError = true)
                             }
                             if (ui.availability == HealthAvailability.AVAILABLE && ui.backgroundSupported == true && ui.granted != null && !ui.hasBackgroundPermission) {
                                 ConduitAccentButton(

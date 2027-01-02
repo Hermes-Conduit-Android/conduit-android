@@ -157,7 +157,9 @@ class HealthController internal constructor(
 
     private suspend fun probeBackgroundGrants(): Set<String>? {
         val bg = checkBackgroundSupported()
-        val perms = if (bg == true) checkGrantedPermissions() else null
+        // Read what Health Connect has granted either way: the UI and the phone guide need the
+        // category grants even on a phone whose Health Connect has no background reads.
+        val perms = checkGrantedPermissions()
         _state.update { s ->
             if (s.availability != HealthAvailability.AVAILABLE) s
             else s.copy(destination = destination(), backgroundSupported = bg ?: s.backgroundSupported, granted = perms ?: s.granted)

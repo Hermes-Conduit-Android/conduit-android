@@ -571,7 +571,7 @@ internal fun AssistantReadyStage(
             if (needsAttention) SettingsNoticeBanner(VoiceStatusCopy.named("Hermes is waiting for your approval or input.", state.botName), trailing = { ConduitAccentButton(tr("Open in Conduit"), actions.onOpenInConduit, Modifier.heightIn(min = 44.dp), style = AccentButtonStyle.TONAL) })
             state.errorMessage?.let { SettingsNoticeBanner(message = it, isError = true) }
             state.chatState.error?.let { SettingsNoticeBanner(message = it, isError = true) }
-            if (state.permissionDenied) SettingsNoticeBanner(message = tr("Allow Microphone for Conduit to use voice."))
+            if (state.permissionDenied) SettingsNoticeBanner(message = PhonePermissionCopy.voice())
 
             AssistantConversationStream(state)
             if (!state.lockScreenMode) {
@@ -756,7 +756,7 @@ private fun DictationOrbDock(state: AssistantStageState, actions: AssistantStage
     LaunchedEffect(listeningLive && state.isListeningReady) { if (listeningLive && state.isListeningReady) Haptics.selection(view) }
 
     val (orbState, orbOpacity, statusText) = when {
-        state.permissionDenied -> Triple(LiquidOrbState.IDLE, 0.72f, tr("Allow Microphone for Conduit to use voice."))
+        state.permissionDenied -> Triple(LiquidOrbState.IDLE, 0.72f, PhonePermissionCopy.voice())
         phase is AssistantDictationPhase.Failed -> Triple(LiquidOrbState.IDLE, 0.90f, tr(phase.detail))
         atReply -> Triple(speechOrb(state.speech), speechOrbAlpha(state.speech), speechStatus(state.speech))
         phase == AssistantDictationPhase.Thinking && state.isManuallyMuted -> Triple(LiquidOrbState.IDLE, 0.72f, tr("Thinking · Mic muted"))

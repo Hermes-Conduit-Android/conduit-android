@@ -74,6 +74,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.conduit.android.ConduitApp
 import app.conduit.android.data.NotifierPluginCapabilities
+import app.conduit.android.data.PhonePermissionCopy
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
 import app.conduit.android.phone.PhoneCalendarAccess
@@ -172,22 +173,55 @@ fun PhoneSettingsScreen(
     var pendingContactsConsent by remember { mutableStateOf<Boolean?>(null) } // false = read, true = read+write
     var pendingApply by remember { mutableStateOf<PhoneSyncPreferences?>(null) }
     var permissionError by remember { mutableStateOf<String?>(null) }
+    var permissionStillMissing by remember { mutableStateOf<(() -> Boolean)?>(null) }
+    fun permitted(permission: String) = androidx.core.content.ContextCompat.checkSelfPermission(
+        context, permission,
+    ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+    fun permissionProblem(message: String, missing: () -> Boolean) {
+        permissionError = message
+        permissionStillMissing = missing
+    }
+    fun clearPermissionProblem() {
+        permissionError = null
+        permissionStillMissing = null
+    }
 
     LaunchedEffect(Unit) { controller.refreshUiState() }
+
+    // Coming back from this app's Settings page: a permission asked for there may now be granted.
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                controller.refreshUiState()
+                if (permissionStillMissing?.invoke() == false) clearPermissionProblem()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     val pickContact = rememberLauncherForActivityResult(ActivityResultContracts.PickContact()) { uri: Uri? ->
         if (uri != null) controller.pickContact(uri)
     }
     val requestReadContacts = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         controller.refreshUiState()
-        if (granted && prefs.isOn && prefs.contacts) controller.syncNow()
+        if (!granted) {
+            permissionProblem(PhonePermissionCopy.contacts()) { !controller.contactsSource.access.canRead }
+        } else {
+            clearPermissionProblem()
+            if (prefs.isOn && prefs.contacts) controller.syncNow()
+        }
     }
     val requestWriteContacts = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         controller.refreshUiState()
         if (controller.contactsSource.access.canWrite) {
+            clearPermissionProblem()
             val next = draft.copy(contacts = true, contactsEdit = true)
             draft = next
             if (prefs.isOn) controller.updatePreferences(next)
+        } else {
+            permissionProblem(PhonePermissionCopy.contacts()) { !controller.contactsSource.access.canWrite }
         }
     }
 
@@ -195,11 +229,12 @@ fun PhoneSettingsScreen(
         val target = pendingApply ?: return@rememberLauncherForActivityResult
         pendingApply = null
         if (target.calendar != PhoneCalendarAccess.OFF && !PhoneSettingsText.permissionsFor(target.calendar).all { grants[it] == true }) {
-            permissionError = tr("Conduit doesn't have access to your calendar. Allow it in Android Settings.")
+            val needed = PhoneSettingsText.permissionsFor(target.calendar)
+            permissionProblem(PhonePermissionCopy.calendar()) { !needed.all { permitted(it) } }
             if (prefs.isOn) draft = prefs
             return@rememberLauncherForActivityResult
         }
-        permissionError = null
+        clearPermissionProblem()
         if (prefs.isOn) controller.updatePreferences(target) else controller.turnOn(target)
     }
 
@@ -209,7 +244,7 @@ fun PhoneSettingsScreen(
             pendingApply = next
             permissionLauncher.launch(needed)
         } else {
-            permissionError = null
+            clearPermissionProblem()
             if (prefs.isOn) controller.updatePreferences(next) else controller.turnOn(next)
         }
     }

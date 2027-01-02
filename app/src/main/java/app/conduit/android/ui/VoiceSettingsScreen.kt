@@ -83,6 +83,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.conduit.android.ConduitApp
 import app.conduit.android.data.EdgeSpeakingVoices
+import app.conduit.android.data.PhonePermissionCopy
 import app.conduit.android.data.SpeakingVoiceModel
 import app.conduit.android.data.SpeechServerStatus
 import app.conduit.android.data.SpeechServerTestResult
@@ -1372,7 +1373,7 @@ private fun WakePhraseSection(app: ConduitApp) {
                 if (denied) {
                     Box(modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
                         SettingsNoticeBanner(
-                            message = tr("Allow Microphone and Speech Recognition for Conduit in Settings to use a wake phrase."),
+                            message = PhonePermissionCopy.wakePhrase(),
                         )
                     }
                 }
