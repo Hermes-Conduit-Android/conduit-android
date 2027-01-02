@@ -67,6 +67,25 @@ class UpdateModelsTest {
     }
 
     @Test
+    fun nightlyPrereleaseOrderingMatchesTheReleaseChannel() {
+        val ordered = listOf(
+            "0.3.3-rc1",
+            "0.3.3-rc1.20270103",
+            "0.3.3-rc1.20270104",
+            "0.3.3-rc2",
+            "0.3.3",
+            "0.3.4-nightly.20270105",
+            "0.3.4-rc1",
+        ).map { SemanticVersion.parse(it)!! }
+        for (i in 0 until ordered.lastIndex) {
+            assertTrue(
+                "Expected ${ordered[i]} < ${ordered[i + 1]}",
+                ordered[i] < ordered[i + 1],
+            )
+        }
+    }
+
+    @Test
     fun prereleaseComparisonIsATotalOrder() {
         val versions = listOf(
             "0.3.1-1", "0.3.1-2", "0.3.1-10", "0.3.1-alpha", "0.3.1-beta2", "0.3.1-beta10",

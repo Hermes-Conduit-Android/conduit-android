@@ -2,13 +2,20 @@ name: Release
 
 # Signed releases for GitHub, built from a vX.Y.Z tag. The same upload key
 # signs the Play bundle later (see docs/RELEASE-GITHUB.md). Manual runs
-# (workflow_dispatch) build and keep artifacts without publishing.
+# (workflow_dispatch) build and keep artifacts without publishing. The
+# nightly workflow calls this reusable workflow with a version instead of a tag.
 
 on:
   push:
     tags:
       - "v*"
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      version:
+        description: "Version to build and publish without the leading v (for example 0.3.3-rc1.20270103)."
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -56,21 +63,24 @@ jobs:
           keyPassword=$KEY_PASSWORD
           EOF
 
-      # Run debug unit tests before writing app/google-services.json: debug builds
-      # use the .debug applicationIdSuffix, whereas the release Firebase config only
-      # registers app.conduit.android.
+      # Clear a stray file before anything else reads it: a leftover copy from a
+      # reused or self-hosted runner fails the unit tests (debug uses the .debug
+      # applicationIdSuffix while the release config registers app.conduit.android)
+      # and, once the build runs, is baked into the signed APK.
+      - name: Remove stray Firebase config
+        run: |
+          if [ -f app/google-services.json ]; then
+            rm -f app/google-services.json
+            echo "::warning::Removed a stray app/google-services.json; it would have failed the unit tests and been baked into the signed APK."
+          fi
+
+      # Nightly calls this workflow only for a commit whose CI push run already
+      # passed, so it skips the unit suite to keep the nightly build short.
       - name: Unit tests
+        if: inputs.version == ''
         env:
           GRADLE_OPTS: "-Xmx3g"
         run: |
-          # Clear a stray file before the tests: the ordering above only guarantees
-          # the step has not written the release config yet, not that none was
-          # already here. On a reused or self-hosted runner a leftover copy fails
-          # this step and, once the build runs, is baked into the signed APK.
-          if [ -f app/google-services.json ]; then
-            rm -f app/google-services.json
-            echo "::warning::Removed a stray app/google-services.json before the unit tests; it would have failed this step and been baked into the signed APK."
-          fi
           ./gradlew :app:testDebugUnitTest --console=plain --max-workers=2 -Dorg.gradle.jvmargs=-Xmx3g "-Pkotlin.daemon.jvmargs=-Xmx6g"
 
       - name: Firebase config (optional)
@@ -87,6 +97,8 @@ jobs:
             echo "No GOOGLE_SERVICES_JSON_B64 secret; building without Firebase config (push unavailable in this build)."
           fi
 
+      # The reusable-workflow version goes through env, never interpolated into
+      # the script, and overrides the versionName in app/build.gradle.kts.
       - name: Build signed release
         env:
           # The repo's gradle.properties heap is tuned for a small local PC;
@@ -96,12 +108,23 @@ jobs:
           # non-incremental release compile, after debug had compiled fine in
           # the same invocation. The runner has 16GB, so give the daemon 6g.
           GRADLE_OPTS: "-Xmx3g"
+          VERSION_INPUT: ${{ inputs.version }}
         run: |
-          ./gradlew :app:assembleRelease :app:bundleRelease --console=plain --max-workers=2 -Dorg.gradle.jvmargs=-Xmx3g "-Pkotlin.daemon.jvmargs=-Xmx6g"
+          VERSION_ARGS=()
+          if [ -n "$VERSION_INPUT" ]; then
+            VERSION_ARGS+=("-PconduitVersionName=$VERSION_INPUT")
+          fi
+          ./gradlew :app:assembleRelease :app:bundleRelease --console=plain --max-workers=2 -Dorg.gradle.jvmargs=-Xmx3g "-Pkotlin.daemon.jvmargs=-Xmx6g" "${VERSION_ARGS[@]}"
           APK=$(ls app/build/outputs/apk/release/*.apk | head -1)
-          # Branch names contain '/'; left in, it becomes a nonexistent
-          # subdirectory in the output filename. Tags (vX.Y.Z) unaffected.
-          SAFE_REF_NAME=$(printf '%s' "$GITHUB_REF_NAME" | tr '/' '-')
+          if [ -n "$VERSION_INPUT" ]; then
+            # A reusable-workflow run has no release tag; name files after the
+            # version it was given, matching the tag form.
+            SAFE_REF_NAME="v$VERSION_INPUT"
+          else
+            # Branch names contain '/'; left in, it becomes a nonexistent
+            # subdirectory in the output filename. Tags (vX.Y.Z) unaffected.
+            SAFE_REF_NAME=$(printf '%s' "$GITHUB_REF_NAME" | tr '/' '-')
+          fi
           echo "SAFE_REF_NAME=$SAFE_REF_NAME" >> "$GITHUB_ENV"
           cp "$APK" "conduit-android-${SAFE_REF_NAME}.apk"
           cp app/build/outputs/bundle/release/*.aab "conduit-android-${SAFE_REF_NAME}.aab"
@@ -116,12 +139,61 @@ jobs:
             conduit-android-*.aab
             checksums-sha256.txt
 
+      # GitHub's own "previous tag" choice would include nightly tags, so the
+      # next rc or stable's notes would start at the last nightly. Pick the
+      # previous tag explicitly instead: the newest published non-draft release
+      # that is neither a nightly nor the tag being released. A stable release
+      # compares against the newest stable release, so its notes cover all rcs.
+      - name: Generate release notes
+        if: startsWith(github.ref, 'refs/tags/') || inputs.version != ''
+        env:
+          VERSION_INPUT: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -n "$VERSION_INPUT" ]; then
+            TAG="v$VERSION_INPUT"
+          else
+            TAG="$GITHUB_REF_NAME"
+          fi
+          echo "RELEASE_TAG=$TAG" >> "$GITHUB_ENV"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            | jq -s 'add // []' > "$RUNNER_TEMP/releases.json"
+          case "$TAG" in
+            *-*) STABLE=false ;;
+            *) STABLE=true ;;
+          esac
+          PREVIOUS_TAG=$(jq -r --arg tag "$TAG" --argjson stable "$STABLE" '
+            map(select(.draft == false and .published_at != null))
+            | map(select(.tag_name != $tag))
+            | map(select((.tag_name | test("^v.*\\.[0-9]{8}$")) | not))
+            | (if $stable then map(select(.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))) else . end)
+            | sort_by(.published_at) | reverse | .[0].tag_name // empty
+          ' "$RUNNER_TEMP/releases.json")
+          if [ -n "$PREVIOUS_TAG" ]; then
+            echo "Generating notes from previous tag $PREVIOUS_TAG"
+            gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" \
+              -f tag_name="$TAG" \
+              -f target_commitish="$GITHUB_SHA" \
+              -f previous_tag_name="$PREVIOUS_TAG" \
+              --jq .body > "$RUNNER_TEMP/release-notes.md"
+          else
+            echo "No previous release tag; generating notes without one"
+            gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" \
+              -f tag_name="$TAG" \
+              -f target_commitish="$GITHUB_SHA" \
+              --jq .body > "$RUNNER_TEMP/release-notes.md"
+          fi
+
+      # The notes live outside the repo and the release file globs, so they are
+      # only read as the release body.
       - name: Publish GitHub release
-        if: startsWith(github.ref, 'refs/tags/')
+        if: startsWith(github.ref, 'refs/tags/') || inputs.version != ''
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
-          generate_release_notes: true
-          prerelease: ${{ contains(github.ref_name, '-') }}
+          tag_name: ${{ env.RELEASE_TAG }}
+          target_commitish: ${{ github.sha }}
+          body_path: ${{ runner.temp }}/release-notes.md
+          prerelease: ${{ inputs.version != '' || contains(github.ref_name, '-') }}
           files: |
             conduit-android-*.apk
             conduit-android-*.aab
