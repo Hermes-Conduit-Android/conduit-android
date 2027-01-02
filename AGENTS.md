@@ -107,6 +107,7 @@ Note: Changes to the README or NOTICE documents should only occur with permissio
   throwaway dashboard, and review every captured diff for secrets before
   you commit it.
 - Treat `tools/conduit-pair` with care. Its defaults hold a personal
+- No anime. Keep a professional, clean look.
   tailnet URL and username, so always pass your own `--url` and
   `--user`. The printed QR code holds your dashboard password, so treat
   it as a secret.
