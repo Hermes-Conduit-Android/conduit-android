@@ -81,6 +81,7 @@ class MiniAppDevice(
     private val overlay = MiniAppOverlay(activity)
     private val speech by lazy { MiniAppSpeech(activity) }
     private val controls by lazy { MiniAppControls(activity, loaded.spec.title, page) }
+    private val player by lazy { MiniAppPlayer(activity, loaded) }
     private var inFront = false
     private var androidAnswer: CancellableContinuation<Unit>? = null
     private var scanned: CancellableContinuation<String?>? = null
@@ -100,9 +101,24 @@ class MiniAppDevice(
         val feature = MiniAppFeature.forApi(api) ?: return
         val options = message.optJSONObject("options") ?: JSONObject()
         calls.launch {
+            val done = JSONObject().put("id", call).put("ok", true)
+            if (feature == MiniAppFeature.PLAYER && (running.any { it.feature == MiniAppFeature.PLAYER } || options.optString("state") == "stopped")) {
+                // An app that has the controls changes or ends them while its sound goes on in the background, with no new question.
+                val why = unusable() ?: if (answer(feature) != true) notAllowed() else null
+                return@launch reply(
+                    when {
+                        why != null -> failure(call, why)
+                        // A stop after the controls already ended (on the lock screen, or earlier) is simply done.
+                        else -> playerReply(call, options, done) ?: done.put("value", JSONObject.NULL)
+                    },
+                )
+            }
             val refused = asking.withLock { refusal(feature, options) }
             if (refused != null) return@launch reply(failure(call, refused))
-            val done = JSONObject().put("id", call).put("ok", true)
+            if (feature == MiniAppFeature.PLAYER && running.any { it.feature == MiniAppFeature.PLAYER }) {
+                // Another call for this app started the controls while this one waited: it only changes them.
+                return@launch reply(playerReply(call, options, done) ?: done.put("value", JSONObject.NULL))
+            }
             if (feature == MiniAppFeature.SCAN) {
                 val code = scan()
                 return@launch reply(lost(feature)?.let { failure(call, it) } ?: done.put("value", code ?: JSONObject.NULL))
@@ -144,6 +160,25 @@ class MiniAppDevice(
             reply(done.put("stops", true))
             resume(new)
         }
+    }
+
+    /**
+     * The page's `player`: the first call starts the lock-screen controls and
+     * hears the controls the user presses; a later call only changes what they
+     * show, and `state: 'stopped'` ends them.
+     */
+    private fun playerReply(call: String, options: JSONObject, done: JSONObject): JSONObject? {
+        val running = running.firstOrNull { it.feature == MiniAppFeature.PLAYER } ?: return null
+        if (options.optString("state") == "stopped") {
+            end(listOf(running))
+            return done.put("value", JSONObject.NULL)
+        }
+        val why = try {
+            player.update(options)
+        } catch (e: MiniAppRefusal) {
+            e.message.orEmpty()
+        }
+        return if (why != null) failure(call, why) else done.put("value", JSONObject.NULL)
     }
 
     /** The page's `getUserMedia`. WebView takes one answer for everything it asks for at once. */
@@ -423,13 +458,14 @@ class MiniAppDevice(
         MiniAppFeature.OVERLAY -> showOverlay(options)
         MiniAppFeature.SPEAK -> speech.speak(options, send, finished)
         MiniAppFeature.LISTEN -> speech.listen(options, send, finished)
+        MiniAppFeature.PLAYER -> player.start(options, send, finished)
         MiniAppFeature.ROTATE -> controls.rotate(options)
         MiniAppFeature.TORCH -> controls.torch()
         MiniAppFeature.SCAN, MiniAppFeature.CAMERA, MiniAppFeature.MICROPHONE, MiniAppFeature.NOTIFY,
         MiniAppFeature.REMIND, MiniAppFeature.REFRESH, MiniAppFeature.FULL_SCREEN,
         MiniAppFeature.READ_NOTIFICATIONS, MiniAppFeature.DND,
         MiniAppFeature.CONFIRM, MiniAppFeature.VOLUME, MiniAppFeature.BATTERY, MiniAppFeature.OPEN,
-        MiniAppFeature.PRINT, MiniAppFeature.PIP,
+        MiniAppFeature.PRINT, MiniAppFeature.PIP, MiniAppFeature.CAST, MiniAppFeature.MEDIA,
         -> error("$feature isn't started here")
     }
 
@@ -454,6 +490,7 @@ class MiniAppDevice(
         MiniAppFeature.OPEN -> controls.open(options)
         MiniAppFeature.PRINT -> controls.print(options)
         MiniAppFeature.PIP -> controls.pip(options)
+        MiniAppFeature.CAST -> controls.cast()
         else -> null
     }
 
@@ -507,13 +544,13 @@ class MiniAppDevice(
         /** Features whose call is done in one go rather than started and stopped (MiniAppActions). */
         private val ONE_OFF = setOf(
             MiniAppFeature.NOTIFY, MiniAppFeature.REMIND, MiniAppFeature.REFRESH,
-            MiniAppFeature.READ_NOTIFICATIONS, MiniAppFeature.DND,
+            MiniAppFeature.READ_NOTIFICATIONS, MiniAppFeature.DND, MiniAppFeature.MEDIA,
         )
 
         /** One-off calls the open app makes itself, which need its activity rather than a background context. */
         private val ONCE = setOf(
             MiniAppFeature.CONFIRM, MiniAppFeature.VOLUME, MiniAppFeature.BATTERY,
-            MiniAppFeature.OPEN, MiniAppFeature.PRINT, MiniAppFeature.PIP,
+            MiniAppFeature.OPEN, MiniAppFeature.PRINT, MiniAppFeature.PIP, MiniAppFeature.CAST,
         )
 
         /** Notifications that may ask for a full-screen alert as well. */
@@ -552,7 +589,7 @@ class MiniAppDevice(
                     Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))
                 },
             )
-            MiniAppFeature.READ_NOTIFICATIONS -> Special(
+            MiniAppFeature.READ_NOTIFICATIONS, MiniAppFeature.MEDIA -> Special(
                 allowed = { context -> MiniAppAccess.listenerEnabled(context) },
                 why = { tr("Allow Conduit to read notifications in Settings, then try again.") },
                 open = { Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS) },

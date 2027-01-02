@@ -999,6 +999,31 @@ too, each asked for by name:
 element after a tap on the app; Back, or the page's `document.exitFullscreen()`,
 returns to the page and brings the system bars back.
 
+- `hermes.device.player({ title, artist, state, position, duration }, onEvent)`
+  tells Android what the page's own `<audio>` or WebAudio is playing
+  (`position` and `duration` in seconds; `state` is `playing` or `paused`), so
+  the lock screen, the notification shade and headphone buttons show
+  Pause/Resume, Stop and a seek bar, and the sound goes on while the person is
+  on another app. A pressed control arrives through `onEvent` as
+  `{ action }` (`play`, `pause`, `stop`, or `seek` with `position` in
+  seconds): the page starts, pauses, stops or seeks its own sound and calls
+  `player` again with its new `state` and `position`. Stopping the returned
+  function, or calling it with `state: 'stopped'`, ends the controls; they
+  also end when the app is closed, removed or loses the permission. One app
+  has the controls at a time.
+- `hermes.device.cast()` lists the cast outputs Android can see (`name`,
+  `description`, `connected`) and opens Android's cast screen for the person
+  to pick one. Android doesn't let an app of Conduit's kind send its own
+  picture to a Chromecast without the Cast SDK and a receiver app registered
+  with Google, which Conduit doesn't have: casting mirrors the phone's screen,
+  as casting from the phone's quick settings does.
+- `hermes.device.media()` lists what other apps are playing now (`app`,
+  `package`, `title`, `artist`, `playing`, `position`, `duration` in seconds),
+  and `media({ op })` presses `play`, `pause`, `next`, `previous` or `seek`
+  (`position` in seconds) on a session (`app` is the package name; the first
+  one when left out). Both need notification access, the same switch
+  `notifications` needs.
+
 The first time an app uses one of these, Conduit asks whether to allow it for
 that app, and keeps the answer with the app. Android then asks for its own
 permission if Conduit doesn't have it yet (notifications for `notify`,

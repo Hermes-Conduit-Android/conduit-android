@@ -13,7 +13,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING" />
     <!-- Single-frame MediaProjection capture for Ask Hermes About Screen (Android 14+). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
-    <!-- A reply being read aloud goes on, with its media controls, while the phone is locked or another app is open. -->
+    <!-- A reply being read aloud, or a mini app's own sound, goes on with its media controls while the phone is locked or another app is open. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <!-- A tap on the assistant's bubble listens over other apps (BubbleMicrophoneService). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
@@ -478,6 +478,12 @@
         <!-- Media controls for a reply being read aloud. -->
         <service
             android:name=".voice.ReplyMediaService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+
+        <!-- Lock-screen and headset controls for a mini app's own sound, while the app the person allowed keeps it playing. -->
+        <service
+            android:name=".launch.MiniAppPlaybackService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
 

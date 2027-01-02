@@ -13,6 +13,7 @@ import android.content.pm.ResolveInfo
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.media.AudioManager
+import android.media.MediaRouter
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Bundle
@@ -40,6 +41,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -57,6 +59,7 @@ import org.robolectric.shadows.ShadowCameraCharacteristics
 import org.robolectric.shadows.ShadowCameraManager
 import org.robolectric.shadows.ShadowDialog
 import org.robolectric.shadows.ShadowKeyguardManager
+import org.robolectric.shadows.ShadowMediaRouter
 import org.robolectric.shadows.ShadowSpeechRecognizer
 import org.robolectric.shadows.ShadowTextToSpeech
 import org.robolectric.util.ReflectionHelpers
@@ -573,6 +576,32 @@ class MiniAppControlsTest {
         assertTrue(activity.isInPictureInPictureMode)
         MiniAppStore.setPermission(context, "timer", saved.instance, MiniAppFeature.PIP, false)
         waitUntil { activity.isFinishing }
+    }
+
+    @Test
+    fun castListsOutputsAndOpensAndroidsCastScreen() {
+        val activity = runningApp()
+        // Not allowed yet: asks, and Deny leaves the cast screen shut.
+        activity.page("""{"id":"0","device":"cast"}""")
+        waitUntil { question() != null }
+        assertEquals("Find cast devices and open casting\n\nThe app can send what it gets to the internet.", shadowOf(question()).message)
+        answer(AlertDialog.BUTTON_NEGATIVE)
+        waitUntil { replies.size == 1 }
+        refused(replies.single(), "This app isn't allowed to do that. You can allow it in Settings > Mini apps.")
+        assertNull(shadowOf(activity).nextStartedActivity)
+
+        allow(MiniAppFeature.CAST)
+        // The phone's speaker and Bluetooth sound outputs share the route list but can't be cast to: only video outputs are listed.
+        val router = activity.getSystemService(MediaRouter::class.java)
+        assertNotNull(router)
+        shadowOf(router).addBluetoothRoute()
+        activity.page("""{"id":"1","device":"cast"}""")
+        waitUntil { replies.size == 2 }
+        ok(replies.last())
+        val value = replies.last().getJSONObject("value")
+        assertEquals(0, value.getJSONArray("displays").length())
+        assertEquals(Settings.ACTION_CAST_SETTINGS, shadowOf(activity).nextStartedActivity?.action)
+        assertNull(shadowOf(activity).nextStartedActivity)
     }
 
     // ---- full screen for a video or other view

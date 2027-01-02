@@ -7,6 +7,7 @@ import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.ContextWrapper
+import android.media.session.PlaybackState
 import android.net.Uri
 import android.os.Looper
 import android.provider.Settings
@@ -52,12 +53,16 @@ class MiniAppProtectedAccessTest {
     private val saved get() = MiniAppStore.get(context, "timer")!!
     private val question get() = (ShadowDialog.getLatestDialog() as AlertDialog?)?.takeIf { it.isShowing }
 
+    private val realMediaActive = MiniAppOtherMedia.active
+    private val realMediaControl = MiniAppOtherMedia.control
     private val addedOverlays = mutableListOf<String>()
     private val removedOverlays = mutableListOf<View>()
 
     @Before
     fun reset() {
         dir.deleteRecursively()
+        MiniAppOtherMedia.active = realMediaActive
+        MiniAppOtherMedia.control = realMediaControl
         MiniAppAccess.exactAlarms = { true }
         MiniAppAccess.fullScreen = { true }
         MiniAppOverlay.add = { _, view, _ -> addedOverlays += (view as android.widget.TextView).text.toString(); true }
@@ -267,6 +272,102 @@ class MiniAppProtectedAccessTest {
         activity.page("""{"id":"4","device":"notifications"}""", app = old)
         waitUntil { replies.size == 2 }
         assertEquals("This app was removed", replies.last().getString("text"))
+    }
+
+    // ---- other apps' sound
+
+    @Test
+    fun otherAppsMediaAsksItsOwnYesNeedsNotificationAccessAndControlsIt() {
+        val activity = runningApp()
+        val pressed = mutableListOf<String>()
+        MiniAppOtherMedia.active = { listOf(MiniAppMedia("Music", "com.music", "Song", "Band", true, 12_000, 180_000)) }
+        MiniAppOtherMedia.control = { _, app, op, posMs -> pressed += "${app ?: "*"}:$op:${posMs ?: "-"}"; true }
+        activity.page("""{"id":"1","device":"media"}""")
+        waitUntil { question != null }
+        assertEquals("See and control what other apps are playing\n\nThe app can send what it gets to the internet.", shadowOf(question).message)
+        answer(AlertDialog.BUTTON_POSITIVE)
+        waitUntil { replies.size == 1 }
+        assertFalse(replies.single().getBoolean("ok"))
+        assertEquals("Allow Conduit to read notifications in Settings, then try again.", replies.single().getString("text"))
+        assertEquals(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS, shadowOf(activity).nextStartedActivity?.action)
+        assertEquals(mapOf("media" to true), saved.permissions)
+
+        shadowOf(context.getSystemService(NotificationManager::class.java)).setNotificationListenerAccessGranted(listener(), true)
+        activity.page("""{"id":"2","device":"media"}""")
+        waitUntil { replies.size == 2 }
+        assertTrue(replies.last().getBoolean("ok"))
+        val list = replies.last().getJSONArray("value")
+        assertEquals(1, list.length())
+        val one = list.getJSONObject(0)
+        assertEquals("Music", one.getString("app"))
+        assertEquals("com.music", one.getString("package"))
+        assertEquals("Song", one.getString("title"))
+        assertEquals("Band", one.getString("artist"))
+        assertTrue(one.getBoolean("playing"))
+        assertEquals(12.0, one.getDouble("position"), 0.001)
+        assertEquals(180.0, one.getDouble("duration"), 0.001)
+
+        activity.page("""{"id":"3","device":"media","options":{"op":"pause","app":"com.music"}}""")
+        waitUntil { replies.size == 3 }
+        assertTrue(replies.last().getBoolean("ok"))
+        activity.page("""{"id":"4","device":"media","options":{"op":"seek","position":42.5}}""")
+        waitUntil { replies.size == 4 }
+        assertTrue(replies.last().getBoolean("ok"))
+        assertEquals(listOf("com.music:pause:-", "*:seek:42500"), pressed)
+
+        // A seek needs somewhere to go, and only real controls exist.
+        activity.page("""{"id":"5","device":"media","options":{"op":"seek"}}""")
+        waitUntil { replies.size == 5 }
+        assertFalse(replies.last().getBoolean("ok"))
+        assertEquals("Say where to seek to, in seconds", replies.last().getString("text"))
+        activity.page("""{"id":"6","device":"media","options":{"op":"loud"}}""")
+        waitUntil { replies.size == 6 }
+        assertFalse(replies.last().getBoolean("ok"))
+        assertEquals("Media can be play, pause, next, previous or seek", replies.last().getString("text"))
+        MiniAppOtherMedia.control = { _, _, _, _ -> false }
+        activity.page("""{"id":"7","device":"media","options":{"op":"play"}}""")
+        waitUntil { replies.size == 7 }
+        assertFalse(replies.last().getBoolean("ok"))
+        assertEquals("No other app's music can be controlled right now", replies.last().getString("text"))
+
+        // Without Android's access, nothing is read.
+        shadowOf(context.getSystemService(NotificationManager::class.java)).setNotificationListenerAccessGranted(listener(), false)
+        activity.page("""{"id":"8","device":"media"}""")
+        waitUntil { replies.size == 8 }
+        assertEquals("Allow Conduit to read notifications in Settings, then try again.", replies.last().getString("text"))
+    }
+
+    @Test
+    fun onlyAdvertisedMediaControlsArePressedAndConduitIsNotAnotherApp() {
+        // A session that advertises nothing, or only play and pause, refuses what it doesn't offer.
+        assertFalse(MiniAppOtherMedia.offers(null, "play"))
+        assertTrue(MiniAppOtherMedia.offers(PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE, "play"))
+        // ACTION_PLAY_PAUSE is a toggle only: neither play nor pause can be sent on it alone.
+        assertFalse(MiniAppOtherMedia.offers(PlaybackState.ACTION_PLAY_PAUSE, "play"))
+        assertFalse(MiniAppOtherMedia.offers(PlaybackState.ACTION_PLAY_PAUSE, "pause"))
+        assertFalse(MiniAppOtherMedia.offers(PlaybackState.ACTION_PLAY, "next"))
+        assertFalse(MiniAppOtherMedia.offers(PlaybackState.ACTION_PLAY, "seek"))
+        assertTrue(MiniAppOtherMedia.offers(PlaybackState.ACTION_SKIP_TO_NEXT, "next"))
+        assertTrue(MiniAppOtherMedia.offers(PlaybackState.ACTION_SEEK_TO, "seek"))
+        // Conduit's own session (a mini app's player) is never listed as another app's.
+        val mine = MiniAppMedia("Conduit", "app.conduit.android", "Rain", "", true, 1_000, 60_000)
+        val theirs = MiniAppMedia("Music", "com.music", "Song", "Band", true, 0, 0)
+        assertEquals(listOf(theirs), MiniAppOtherMedia.others(listOf(mine, theirs), { it.packageName }, "app.conduit.android"))
+    }
+
+    @Test
+    fun mediaFromAnIframeOrTakenBackAppIsIgnored() {
+        val activity = runningApp()
+        allow(MiniAppFeature.MEDIA)
+        shadowOf(context.getSystemService(NotificationManager::class.java)).setNotificationListenerAccessGranted(listener(), true)
+        MiniAppOtherMedia.active = { emptyList() }
+        activity.page("""{"id":"1","device":"media"}""", top = false)
+        activity.page("""{"id":"2","device":"media"}""", from = "https://example.com")
+        assertTrue(replies.isEmpty())
+        assertTrue(MiniAppStore.setPermission(context, "timer", saved.instance, MiniAppFeature.MEDIA, false))
+        activity.page("""{"id":"3","device":"media"}""")
+        waitUntil { replies.size == 1 }
+        assertEquals("This app isn't allowed to do that. You can allow it in Settings > Mini apps.", replies.single().getString("text"))
     }
 
     // ---- Do Not Disturb

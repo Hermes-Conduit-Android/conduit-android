@@ -171,10 +171,26 @@ class MiniAppActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        // A tap on the playback notification comes back to the page that is playing: reloading would stop its sound.
+        if (keepsPlaying(intent)) return
         val keep = loaded?.let {
             MiniAppStore.slot(this, it.id) == MiniAppStore.Slot.Unreadable && !MiniAppAsk.locked(application as ConduitApp, it)
         }
         if (keep != true) recreate()
+    }
+
+    /**
+     * True when [intent] is a tap on the playback notification and the page on
+     * screen is still this app's current one: same instance, same page, and
+     * App Lock doesn't block it. Any other tap reloads as before.
+     */
+    internal fun keepsPlaying(intent: Intent): Boolean {
+        if (!intent.getBooleanExtra(EXTRA_KEEP_PLAYING, false)) return false
+        val shown = loaded ?: return false
+        val slot = MiniAppStore.slot(this, shown.id)
+        val now = (slot as? MiniAppStore.Slot.Saved)?.record ?: return false
+        if (now.instance != shown.instance || now.spec.html != shown.spec.html) return false
+        return !MiniAppAsk.locked(application as ConduitApp, now)
     }
 
     override fun onDestroy() {
@@ -435,6 +451,8 @@ class MiniAppActivity : ComponentActivity() {
 
     companion object {
         const val BRIDGE = "ConduitMiniApp"
+        /** Set on the playback notification's tap, which returns to the page already playing instead of reloading it. */
+        const val EXTRA_KEEP_PLAYING = "app.conduit.android.miniapp.KEEP_PLAYING"
         private const val HOST = "mini-app"
         private const val SHORTCUT_PREFIX = "mini-app:"
         private val GOOGLE_WEBVIEWS = setOf("com.google.android.webview", "com.android.chrome")

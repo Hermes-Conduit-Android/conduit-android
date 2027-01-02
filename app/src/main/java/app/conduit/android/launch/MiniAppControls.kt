@@ -8,6 +8,7 @@ import android.content.pm.ActivityInfo
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.media.AudioManager
+import android.media.MediaRouter
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
@@ -103,6 +104,37 @@ internal class MiniAppControls(
             throw MiniAppRefusal(tr("Couldn't turn the flashlight on. Try again."))
         }
         return { runCatching { manager.setTorchMode(camera, false) } }
+    }
+
+    /**
+     * Lists the cast outputs this phone sees (`name`, `description`,
+     * `connected`) and opens Android's cast screen to pick one. Sending the
+     * page's own picture to a Chromecast needs the Cast SDK and a registered
+     * receiver app, so what is here is what Android shares with every app.
+     */
+    fun cast(): JSONObject {
+        val router = activity.getSystemService(MediaRouter::class.java)
+        val displays = org.json.JSONArray()
+        if (router != null) {
+            val selected = router.getSelectedRoute(MediaRouter.ROUTE_TYPE_LIVE_VIDEO)
+            for (i in 0 until router.routeCount) {
+                val route = router.getRouteAt(i)
+                // The same list holds the phone's speaker and Bluetooth sound outputs: only video outputs can be cast to.
+                if (route == router.defaultRoute || route.supportedTypes and MediaRouter.ROUTE_TYPE_LIVE_VIDEO == 0) continue
+                displays.put(
+                    JSONObject()
+                        .put("name", route.getName().toString())
+                        .put("description", route.description?.toString().orEmpty())
+                        .put("connected", route.isEnabled && !route.isConnecting && route == selected),
+                )
+            }
+        }
+        try {
+            activity.startActivity(Intent(Settings.ACTION_CAST_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: ActivityNotFoundException) {
+            throw MiniAppRefusal(tr("This phone has no cast screen"))
+        }
+        return JSONObject().put("displays", displays)
     }
 
     /** Opens `options` `uri` (a web link, phone number, email, text or place) or `page` (a Settings screen). */
