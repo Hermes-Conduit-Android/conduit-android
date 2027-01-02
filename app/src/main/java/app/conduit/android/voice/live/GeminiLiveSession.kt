@@ -227,7 +227,7 @@ class GeminiLiveSession(
                         ended(connection)
                     }
                 }
-                connection.socket = if (token.provider == DirectLiveProvider.Grok) {
+                val socket = if (token.provider == DirectLiveProvider.Grok) {
                     openRelay?.invoke(socketListener) ?: throw IOException(tr("Could not open the Grok Live connection."))
                 } else {
                     val request = buildWebSocketRequest(token)
@@ -238,6 +238,11 @@ class GeminiLiveSession(
                         .build()
                         .newWebSocket(request, socketListener)
                 }
+                if (stopped) {
+                    socket.close(NORMAL_CLOSURE, null)
+                    return@launch
+                }
+                connection.socket = socket
                 synchronized(lock) {
                     if (reason == Reason.GoAway && active != null) handoff = connection else active = connection
                 }

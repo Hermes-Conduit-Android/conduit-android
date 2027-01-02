@@ -4,7 +4,11 @@ import app.conduit.android.net.DashboardHttpException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
 import okhttp3.Response
 import okhttp3.WebSocket
@@ -134,6 +138,27 @@ class GeminiLiveReconnectTest {
         assertTrue(listener.reconnecting >= 1)
         assertTrue(logs.toString(), logs.any { "live reconnect" in it && "attempt=1" in it && "kind=socket:1011" in it })
         assertTrue(logs.toString(), logs.any { "live reconnect" in it && "attempt=2" in it && "kind=token:offline" in it })
+    }
+
+    @Test fun `a token timeout during reconnect retries and resumes`() {
+        val listener = Recorder()
+        val timeout = runBlocking {
+            try {
+                withTimeout(1) { delay(10_000) }
+                error("expected timeout")
+            } catch (e: TimeoutCancellationException) {
+                e
+            }
+        }
+        onToken = { call -> if (call == 2) throw timeout else qwenToken }
+        enqueueUpgrade()
+        enqueueUpgrade()
+        startCall(listener, newSession(listener))
+        dropCall()
+        waitFor("the reconnected call") { listener.ready == 2 }
+        assertNull(listener.failed)
+        assertEquals(3, tokenCalls)
+        assertTrue(logs.toString(), logs.any { "live reconnect" in it && "attempt=2" in it && "kind=token:timeout" in it })
     }
 
     @Test fun `a dial failure during reconnect retries and resumes`() {

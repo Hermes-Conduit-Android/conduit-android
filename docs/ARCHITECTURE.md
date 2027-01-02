@@ -513,8 +513,8 @@ phone (`ConduitApp`).
   `QwenLiveProtocol.kt`) sharing one Gemini-shaped session (`voice/live/GeminiLiveSession.kt` +
   `GeminiLiveConversationController.kt`); each provider has a `LiveWire` adapter translating its wire to and from the shared frames
   (Gemini native; `QwenLiveAdapter` for DashScope; `GrokLiveAdapter` for the host-relayed xAI socket).
-  A dropped connection reconnects with the dashboard's 1, 2, 4, 8, 16 and 30 second backoff for up to seven
-  attempts, retrying transient token or dial failures; refusals and invalid credentials stay terminal.
+  A dropped connection reconnects with the dashboard's 1, 2, 4, 8, 16, 30 and 30 second backoff for up to seven
+  attempts (about 91 seconds), retrying transient token or dial failures; refusals and invalid credentials stay terminal.
 - **GPT-Live** (`voice/live/GptLive*.kt`): WebRTC straight to OpenAI. `GptLiveClient` sends the phone's SDP offer to the host plugin
   (`/api/plugins/conduit_push/gpt-live/session`), which holds the ChatGPT sign-in or API key and returns the answer; an answer that
   names another payer than the one asked for is refused. Audio travels as WebRTC tracks and events on the `oai-events` data channel.

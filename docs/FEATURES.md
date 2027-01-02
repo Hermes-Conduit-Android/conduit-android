@@ -2248,7 +2248,7 @@ chat uses the same choice):
   request to the chat the call is attached to; Hermes works in the
   background and its reply arrives later on the call) and
   `end_conversation` (say goodbye, then close). A lost connection retries
-  with 1, 2, 4, 8, 16 and 30 second waits for about 90 seconds before the
+  with 1, 2, 4, 8, 16, 30 and 30 second waits for about 91 seconds before the
   call ends; a refused credential, policy or quota ends it at once.
 - **GPT-Live.** A real-time conversation with OpenAI's GPT-Live over WebRTC,
   started by your Hermes host (it needs the Hermes notifier plugin), so no
